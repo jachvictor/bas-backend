@@ -1,35 +1,32 @@
-import nodemailer from "nodemailer";
+import { Resend } from "resend";
+import dotenv from "dotenv";
+dotenv.config();
+
+const API_KEY = process.env.RESEND_API_KEY;
+console.log("resnd", API_KEY);
+const resend = new Resend(API_KEY);
 
 const sendOTPEmail = async (email, fullName, otp) => {
   try {
-    const transporter = nodemailer.createTransport({
-      host: "smtp.gmail.com",
-      port: 587,
-      secure: false, // true for 465, false for 587
-      family: 4, // 👈 Force IPv4 (important for Render)
-
-      auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASS,
-      },
-
-      tls: {
-        rejectUnauthorized: false,
-      },
-    });
-
-    const mailOptions = {
-      from: `"App Verification" <${process.env.EMAIL_USER}>`,
+    const response = await resend.emails.send({
+      from: "onboarding@resend.dev", // temporary sender
       to: email,
       subject: `${otp} is your verification code`,
+
       html: `
       <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; border: 1px solid #e0e0e0; border-radius: 8px; overflow: hidden;">
+        
         <div style="background-color: #4F46E5; padding: 20px; text-align: center;">
-          <h1 style="color: white; margin: 0; font-size: 24px;">Verify Your Account</h1>
+          <h1 style="color: white; margin: 0; font-size: 24px;">
+            Verify Your Account
+          </h1>
         </div>
 
         <div style="padding: 30px; background-color: #ffffff;">
-          <p style="font-size: 16px; color: #333;">Hi ${fullName},</p>
+          
+          <p style="font-size: 16px; color: #333;">
+            Hi ${fullName},
+          </p>
 
           <p style="font-size: 16px; color: #555; line-height: 1.5;">
             Use the verification code below to complete your registration.
@@ -57,6 +54,7 @@ const sendOTPEmail = async (email, fullName, otp) => {
           <p style="font-size: 14px; color: #777; text-align: center;">
             If you didn't request this code, please ignore this email.
           </p>
+
         </div>
 
         <div
@@ -72,17 +70,16 @@ const sendOTPEmail = async (email, fullName, otp) => {
             All rights reserved.
           </p>
         </div>
+
       </div>
       `,
-    };
+    });
 
-    const info = await transporter.sendMail(mailOptions);
+    console.log("✅ Email sent:", response);
 
-    console.log("✅ Email sent:", info.response);
-
-    return info;
+    return response;
   } catch (error) {
-    console.error("❌ Mail error:", error);
+    console.error("❌ Resend error:", error);
     throw error;
   }
 };

@@ -3,9 +3,10 @@ import connectDB from "./src/config/db.js";
 import dotenv from "dotenv";
 import dns from "node:dns/promises";
 import { loadFaceModels } from "./src/config/model.js";
+// import ""
+dotenv.config();
 dns.setServers(["8.8.8.8", "8.8.4.4"]);
 
-dotenv.config();
 // console.log("MONGODB_URI:", process.env.MONGODB_URI);
 // console.log("JWT_SECRET:", process.env.JWT_SECRET);
 console.log("PORT:", process.env.PORT);
