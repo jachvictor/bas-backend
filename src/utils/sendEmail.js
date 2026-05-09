@@ -3,7 +3,7 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const API_KEY = process.env.RESEND_API_KEY;
-console.log("resnd", API_KEY);
+// console.log("resnd", API_KEY);
 const resend = new Resend(API_KEY);
 
 const sendOTPEmail = async (email, fullName, otp) => {
