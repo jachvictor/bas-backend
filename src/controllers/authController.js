@@ -264,16 +264,22 @@ export const getMe = async (req, res) => {
     // req.user comes from protect middleware
     const user = req.user;
 
-    res.json({
-      id: user._id,
-      fullName: user.fullName,
-      email: user.email,
-      regNo: user.regNo,
-      staffId: user.staffId,
-      faceDescriptor: user.faceDescriptor,
-      role: user.role,
-      department: user.department,
-      isRegistered: user.isRegistered,
+    res.status(200).json({
+      message: "User fetched succeessfully",
+      status: "success",
+      success: true,
+      data: {
+        id: user._id,
+        fullName: user.fullName,
+        email: user.email,
+        regNo: user.regNo,
+        staffId: user.staffId,
+        faceDescriptor: user.faceDescriptor,
+        role: user.role,
+        department: user.department,
+        isRegistered: user.isRegistered,
+        // facualty: user.facaulty
+      },
     });
   } catch (error) {
     res

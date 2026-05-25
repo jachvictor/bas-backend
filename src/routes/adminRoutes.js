@@ -16,6 +16,7 @@ import {
   removeClassRep,
   unBlockUser,
   updateUser,
+  loginClassRep,
 } from "../controllers/adminController.js";
 
 import { protect } from "../middlewares/authMiddleware.js";
@@ -31,6 +32,8 @@ router.post("/pre-register-lecturer", protect, isAdmin, preRegisterLecturer);
 
 router.post("/register-admin", upload.none(), registerAdmin);
 router.post("/login-admin", upload.none(), loginAdmin);
+router.post("/login-class-rep", upload.none(), loginClassRep);
+
 router.get("/students", protect, isAdmin, getStudents);
 router.get("/lecturers", protect, isAdmin, getLeturers);
 

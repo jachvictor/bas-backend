@@ -168,6 +168,61 @@ export const getMyAttendance = async (req, res) => {
 //   async (req, res) => {
 
 export const getCourseAttendance = async (req, res) => {
+  console.log("att");
+  try {
+    console.log("att");
+
+    const sessions = await Session.find({ course: req.params.courseId }).select(
+      "_id startedAt status topic",
+    );
+
+    const sessionIds = sessions.map((s) => s._id);
+
+    const records = await Attendance.find({
+      student: req.user._id,
+      session: { $in: sessionIds },
+    });
+
+    const attendedIds = new Set(records.map((r) => String(r.session)));
+
+    const sheet = sessions.map((s) => ({
+      session: s,
+      topic: s.topic,
+      attended: attendedIds.has(String(s._id)),
+      checkedInAt:
+        records.find((r) => String(r.session) === String(s._id))?.checkedInAt ||
+        null,
+    }));
+
+    const totalSessions = sessions.length;
+    const attended = records.length;
+
+    return res.json({
+      message: "Course attendance fetched successfully",
+      data: {
+        totalSessions,
+        attended,
+        missed: totalSessions - attended,
+        percentage: totalSessions
+          ? Math.round((attended / totalSessions) * 100)
+          : 0,
+        sheet,
+      },
+      status: "success",
+      success: true,
+    });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({
+      message: "Internal server error",
+      status: "error",
+      success: false,
+    });
+  }
+};
+
+export const getCourseAttendanceee = async (req, res) => {
+  console.log("working");
   const sessions = await Session.find({ course: req.params.courseId }).select(
     "_id startedAt status topic",
   );

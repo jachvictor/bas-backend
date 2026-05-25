@@ -3,6 +3,8 @@ import Session from "../models/session.js";
 import Course from "../models/course.js";
 import Attendance from "../models/attendance.js";
 import User from "../models/user.js";
+import crypto from "crypto";
+import bcrypt from "bcryptjs";
 
 // ── LECTURER ROUTES ────────────────────────────────────────────────
 
@@ -11,12 +13,17 @@ export const createSession = async (req, res) => {
   const { courseId, rssiThreshold, topic, startTime, endTime } = req.body;
 
   const course = await Course.findById(courseId);
-  if (!course) return res.status(404).json({ error: "Course not found" });
+  if (!course)
+    return res
+      .status(404)
+      .json({ message: "Course not found", success: false, status: "error" });
 
   if (!course.lecturers.map(String).includes(String(req.user._id))) {
-    return res
-      .status(403)
-      .json({ error: "You are not a lecturer for this course" });
+    return res.status(403).json({
+      message: "You are not a lecturer for this course",
+      success: false,
+      status: "error",
+    });
   }
 
   const session = await Session.create({
@@ -31,7 +38,12 @@ export const createSession = async (req, res) => {
   });
 
   await session.populate("course", "courseCode courseName level");
-  res.status(201).json(session);
+  res.status(201).json({
+    message: "Session created",
+    success: true,
+    status: "success",
+    data: session,
+  });
 };
 
 // Start broadcasting: Now requires GPS coordinates from Lecturer's device
@@ -39,9 +51,11 @@ export const startSession = async (req, res) => {
   const { latitude, longitude } = req.body;
 
   if (!latitude || !longitude) {
-    return res
-      .status(400)
-      .json({ error: "Location coordinates are required to start a session." });
+    return res.status(400).json({
+      message: "Location coordinates are required to start a session.",
+      success: false,
+      status: "error",
+    });
   }
 
   const session = await Session.findOneAndUpdate(
@@ -56,11 +70,18 @@ export const startSession = async (req, res) => {
   ).populate("course", "courseCode courseName");
 
   if (!session)
-    return res
-      .status(404)
-      .json({ error: "Session not found or already started" });
+    return res.status(404).json({
+      message: "Session not found or already started",
+      success: false,
+      status: "error",
+    });
 
-  res.json(session);
+  res.json({
+    message: "Session started",
+    success: true,
+    status: "success",
+    data: session,
+  });
 };
 
 export const endSession = async (req, res) => {
@@ -70,10 +91,17 @@ export const endSession = async (req, res) => {
     { new: true },
   );
   if (!session)
-    return res
-      .status(404)
-      .json({ error: "Session not found or already closed" });
-  res.json({ message: "Session closed", session });
+    return res.status(404).json({
+      message: "Session not found or already closed",
+      success: false,
+      status: "error",
+    });
+  res.json({
+    message: "Session closed",
+    success: true,
+    status: "success",
+    data: session,
+  });
 };
 
 // ... (getLecturerSessions and getStudentSessions remain the same) ...
@@ -94,7 +122,12 @@ export const getLecturerSessions = async (req, res) => {
     .sort({ createdAt: -1 })
     .limit(30);
 
-  res.json(sessions);
+  res.json({
+    message: "Sessions retrieved",
+    success: true,
+    status: "success",
+    data: sessions,
+  });
 };
 
 // ── STUDENT ROUTES ─────────────────────────────────────────────────
@@ -124,7 +157,11 @@ export const getActiveSession = async (req, res) => {
   );
 
   if (!session)
-    return res.status(404).json({ error: "No active session for this course" });
+    return res.status(404).json({
+      message: "No active session for this course",
+      success: false,
+      status: "error",
+    });
 
   res.json(session);
 };
@@ -136,7 +173,10 @@ export const getAttendanceSheet = async (req, res) => {
   const session = await Session.findById(req.params.sessionId).populate(
     "course",
   );
-  if (!session) return res.status(404).json({ error: "Session not found" });
+  if (!session)
+    return res
+      .status(404)
+      .json({ message: "Session not found", success: false, status: "error" });
 
   // All students enrolled in this course
   const course = await Course.findById(session.course._id).populate(
@@ -319,5 +359,380 @@ export const deleteSession = async (req, res) => {
       message: err.message,
       status: "error",
     });
+  }
+};
+
+const MAX_ATTEMPTS = 3;
+const MAX_REPS = 5;
+
+// ── GENERATE a code slot for one student ──────────────────────────
+export const generateRepCode = async (req, res) => {
+  try {
+    const { sessionId } = req.params;
+    const { boundToMatric } = req.body; // optional
+
+    const session = await Session.findById(sessionId);
+    if (!session) {
+      return res.status(404).json({
+        message: "Session not found",
+        success: false,
+        status: "error",
+      });
+    }
+
+    if (String(session.lecturer) !== String(req.user._id)) {
+      return res.status(403).json({
+        message: "Only the session lecturer can generate rep codes",
+        success: false,
+        status: "error",
+      });
+    }
+
+    // Hard cap: max 5 authorized reps
+    if (session.authorizedReps.length >= MAX_REPS) {
+      return res.status(400).json({
+        message: `Maximum of ${MAX_REPS} authorized students reached for this session.`,
+        success: false,
+        status: "error",
+      });
+    }
+
+    // Count active (not yet redeemed, not invalidated) pending codes
+    // Prevents lecturer from flooding unused codes
+    const activePendingCodes = session.repAccessCodes.filter(
+      (c) =>
+        !c.redeemedBy && !c.isInvalidated && new Date() < new Date(c.expiresAt),
+    );
+
+    // Can't have more pending codes than remaining rep slots
+    const remainingSlots = MAX_REPS - session.authorizedReps.length;
+    if (activePendingCodes.length >= remainingSlots) {
+      return res.status(400).json({
+        message: `You already have ${activePendingCodes.length} unused code(s) pending. Wait for them to be redeemed or expire before generating more.`,
+        success: false,
+        status: "error",
+      });
+    }
+
+    // If boundToMatric provided, make sure it's not already authorized
+    if (boundToMatric) {
+      const student = await User.findOne({
+        matricNumber: boundToMatric.trim().toUpperCase(),
+      });
+
+      if (!student) {
+        return res.status(404).json({
+          message: "No student found with that matric number",
+          success: false,
+          status: "error",
+        });
+      }
+
+      const alreadyAuthorized = session.authorizedReps
+        .map(String)
+        .includes(String(student._id));
+
+      if (alreadyAuthorized) {
+        return res.status(400).json({
+          message: "This student is already authorized for this session",
+          success: false,
+          status: "error",
+        });
+      }
+    }
+
+    // Generate cryptographically secure 6-char code
+    const rawCode = crypto
+      .randomBytes(4)
+      .toString("hex")
+      .toUpperCase()
+      .slice(0, 6);
+
+    const salt = await bcrypt.genSalt(10);
+    const codeHash = await bcrypt.hash(rawCode, salt);
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 min
+
+    session.repAccessCodes.push({
+      codeHash,
+      expiresAt,
+      failedAttempts: 0,
+      boundToMatric: boundToMatric?.trim().toUpperCase() || null,
+      redeemedBy: null,
+      redeemedAt: null,
+      isInvalidated: false,
+    });
+
+    await session.save();
+
+    return res.json({
+      message: "Access code generated. Share this with the student.",
+      success: true,
+      status: "success",
+      data: {
+        code: rawCode, // shown to lecturer once, never stored in plain text
+        expiresAt,
+        boundToMatric: boundToMatric?.toUpperCase() || null,
+        slotsRemaining: remainingSlots - 1,
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ message: err.message, status: "error" });
+  }
+};
+
+// ── REDEEM a code (student side) ──────────────────────────────────
+export const redeemRepCode = async (req, res) => {
+  try {
+    const { sessionId } = req.params;
+    const { code } = req.body;
+
+    if (!code) {
+      return res.status(400).json({
+        message: "Access code is required",
+        success: false,
+        status: "error",
+      });
+    }
+
+    const session = await Session.findById(sessionId);
+    if (!session) {
+      return res.status(404).json({
+        message: "Session not found",
+        success: false,
+        status: "error",
+      });
+    }
+
+    // Check student isn't already authorized
+    if (session.authorizedReps.map(String).includes(String(req.user._id))) {
+      return res.status(400).json({
+        message: "You are already authorized to broadcast for this session",
+        success: false,
+        status: "error",
+      });
+    }
+
+    // Get only candidate codes (not redeemed, not invalidated, not expired)
+    const candidateCodes = session.repAccessCodes.filter(
+      (c) =>
+        !c.redeemedBy && !c.isInvalidated && new Date() < new Date(c.expiresAt),
+    );
+
+    if (candidateCodes.length === 0) {
+      return res.status(400).json({
+        message:
+          "No valid access code found. Ask the lecturer to generate one.",
+        success: false,
+        status: "error",
+      });
+    }
+
+    // Try to find the matching code among candidates
+    let matchedCode = null;
+
+    for (const candidate of candidateCodes) {
+      const isMatch = await bcrypt.compare(
+        code.toUpperCase(),
+        candidate.codeHash,
+      );
+      if (isMatch) {
+        matchedCode = candidate;
+        break;
+      }
+    }
+
+    if (!matchedCode) {
+      // Increment failed attempts on ALL active candidate codes
+      // (we don't know which one they were trying, so penalise all
+      // — this prevents fishing across slots)
+      for (const candidate of candidateCodes) {
+        const slot = session.repAccessCodes.id(candidate._id);
+        slot.failedAttempts += 1;
+
+        if (slot.failedAttempts >= MAX_ATTEMPTS) {
+          slot.isInvalidated = true;
+          slot.codeHash = null;
+        }
+      }
+
+      await session.save();
+
+      // Work out how many slots are still alive after penalising
+      const stillAlive = session.repAccessCodes.filter(
+        (c) =>
+          !c.isInvalidated &&
+          !c.redeemedBy &&
+          new Date() < new Date(c.expiresAt),
+      ).length;
+
+      if (stillAlive === 0) {
+        return res.status(400).json({
+          message:
+            "All access codes have been invalidated due to too many failed attempts. Ask the lecturer to generate new ones.",
+          success: false,
+          status: "error",
+        });
+      }
+
+      return res.status(400).json({
+        message: "Invalid code. Please check and try again.",
+        success: false,
+        status: "error",
+      });
+    }
+
+    // If code is bound to a specific matric, enforce it
+    if (matchedCode.boundToMatric) {
+      const student = await User.findById(req.user._id).select("matricNumber");
+      if (
+        !student?.matricNumber ||
+        student.matricNumber.toUpperCase() !== matchedCode.boundToMatric
+      ) {
+        // Penalise this slot
+        const slot = session.repAccessCodes.id(matchedCode._id);
+        slot.failedAttempts += 1;
+        if (slot.failedAttempts >= MAX_ATTEMPTS) {
+          slot.isInvalidated = true;
+          slot.codeHash = null;
+        }
+        await session.save();
+
+        return res.status(403).json({
+          message: "This code was not issued for your account",
+          success: false,
+          status: "error",
+        });
+      }
+    }
+
+    // ✅ Valid — burn this code slot and authorize the student
+    const slot = session.repAccessCodes.id(matchedCode._id);
+    slot.redeemedBy = req.user._id;
+    slot.redeemedAt = new Date();
+    slot.codeHash = null; // burn
+    slot.expiresAt = null; // clean up
+
+    session.authorizedReps.push(req.user._id);
+
+    await session.save();
+
+    const populated = await Session.findById(sessionId)
+      .populate("course", "courseCode courseName")
+      .populate("lecturer", "fullName");
+
+    return res.json({
+      message: "Access granted. You can now broadcast for this session.",
+      success: true,
+      status: "success",
+      data: populated,
+    });
+  } catch (err) {
+    return res.status(500).json({ message: err.message, status: "error" });
+  }
+};
+
+// ── REVOKE one or all authorized students (lecturer) ──────────────
+export const revokeRep = async (req, res) => {
+  try {
+    const { sessionId } = req.params;
+    const { studentId } = req.body; // optional — if omitted, revokes ALL
+
+    const session = await Session.findById(sessionId);
+    if (!session) {
+      return res.status(404).json({
+        message: "Session not found",
+        success: false,
+        status: "error",
+      });
+    }
+
+    if (String(session.lecturer) !== String(req.user._id)) {
+      return res.status(403).json({
+        message: "Only the session lecturer can revoke access",
+        success: false,
+        status: "error",
+      });
+    }
+
+    if (studentId) {
+      // Revoke a specific student
+      session.authorizedReps = session.authorizedReps.filter(
+        (id) => String(id) !== String(studentId),
+      );
+
+      // Also clear any code slot that was redeemed by this student
+      // so the slot doesn't count toward the cap
+      for (const slot of session.repAccessCodes) {
+        if (String(slot.redeemedBy) === String(studentId)) {
+          slot.redeemedBy = null;
+          slot.redeemedAt = null;
+        }
+      }
+
+      await session.save();
+
+      return res.json({
+        message: "Student's broadcast access revoked.",
+        success: true,
+        status: "success",
+        data: { slotsRemaining: MAX_REPS - session.authorizedReps.length },
+      });
+    }
+
+    // Revoke ALL — full reset
+    session.authorizedReps = [];
+    session.repAccessCodes = [];
+
+    await session.save();
+
+    return res.json({
+      message: "All broadcast access revoked.",
+      success: true,
+      status: "success",
+      data: { slotsRemaining: MAX_REPS },
+    });
+  } catch (err) {
+    return res.status(500).json({ message: err.message, status: "error" });
+  }
+};
+
+// ── CHECK broadcast permission (frontend calls on mount) ──────────
+export const checkRepAccess = async (req, res) => {
+  try {
+    const { sessionId } = req.params;
+
+    const session = await Session.findById(sessionId).populate(
+      "authorizedReps",
+      "fullName matricNumber",
+    );
+
+    if (!session) {
+      return res.status(404).json({
+        message: "Session not found",
+        success: false,
+        status: "error",
+      });
+    }
+
+    const isLecturer = String(session.lecturer) === String(req.user._id);
+    const isRep = session.authorizedReps
+      .map((r) => String(r._id))
+      .includes(String(req.user._id));
+
+    return res.json({
+      success: true,
+      status: "success",
+      data: {
+        canBroadcast: isLecturer || isRep,
+        role: isLecturer ? "lecturer" : isRep ? "rep" : "student",
+        // Lecturer-only: see who is currently authorized
+        ...(isLecturer && {
+          authorizedReps: session.authorizedReps,
+          slotsRemaining: MAX_REPS - session.authorizedReps.length,
+        }),
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ message: err.message, status: "error" });
   }
 };

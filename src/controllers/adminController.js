@@ -158,6 +158,94 @@ export const loginAdmin = async (req, res) => {
       .json({ message: error.message, status: "error", success: false });
   }
 };
+export const loginClassRep = async (req, res) => {
+  try {
+    const { emailOrId, password, isLecturer } = req.body;
+    console.log("login called");
+    // 🔍 Allow login with either email OR regNo
+    let user;
+
+    if (emailOrId) {
+      user = await User.findOne({ email: emailOrId });
+      if (!user) {
+        user = await User.findOne({ regNo: emailOrId });
+      }
+    } else {
+      return res.status(400).json({
+        message: "Provide email, regNo or staffId",
+        status: "error",
+        success: false,
+      });
+    }
+
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found",
+        status: "error",
+        success: false,
+      });
+    }
+
+    // ❌ Not activated
+    if (!user.isRegistered) {
+      return res.status(403).json({
+        message: "Account not activated",
+        status: "error",
+        success: false,
+      });
+    }
+
+    // ❌ Blocked user
+    if (user.isBlocked) {
+      return res.status(403).json({
+        message: "Account is blocked",
+        status: "error",
+        success: false,
+      });
+    }
+
+    // 🔐 Check password
+    const isMatch = await bcrypt.compare(password, user.password);
+
+    if (!isMatch) {
+      return res.status(401).json({
+        message: "Invalid credentials",
+        status: "error",
+        success: false,
+      });
+    }
+
+    // ✅ Update login state
+    // user.isLoggedIn = true;
+    // user.lastLogin = new Date();
+
+    // await user.save();
+
+    // 🎟️ Generate token
+    const token = generateToken(user._id);
+    const id = user.regNo;
+    res.json({
+      message: "Login successful",
+      token,
+      admin: {
+        id: user._id,
+        username: user.fullName,
+        role: "classRep",
+        email: user.email,
+        level: user.level,
+        regNo: id,
+        isRegistered: user.isRegistered,
+        department: user.department,
+      },
+      status: "success",
+      success: true,
+    });
+  } catch (error) {
+    res
+      .status(500)
+      .json({ message: error.message, status: "error", success: false });
+  }
+};
 
 export const preRegisterStudent = async (req, res) => {
   try {

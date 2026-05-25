@@ -2,7 +2,7 @@
 import Course from "../models/course.js";
 import Session from "../models/session.js";
 import User from "../models/user.js";
-
+import Attendance from "../models/attendance.js";
 // Create course (lecturer)
 // router.post("/", auth, requireRole("lecturer"), async (req, res) => {
 export const createCourse = async (req, res) => {
@@ -112,31 +112,79 @@ export const getCoursesForLecturer = async (req, res) => {
     }),
   );
 
-  res.json(enriched);
+  res
+    .status(201)
+    .json({ message: "", data: enriched, status: "success", success: true });
 };
 
 // Get courses for student — based on their level
+// export const getCoursesForStudent = async (req, res) => {
+//   const courses = await Course.find({ students: req.user._id });
+
+//   const enriched = await Promise.all(
+//     courses.map(async (c) => {
+//       const sessionCount = await Session.countDocuments({ course: c._id });
+//       const ongoing = await Session.findOne({
+//         course: c._id,
+//         status: "ongoing",
+//       });
+//       return {
+//         ...c.toObject(),
+//         sessionCount,
+//         hasOngoing: !!ongoing,
+//         ongoingSessionId: ongoing?._id || null,
+//         ongoing: ongoing,
+//       };
+//     }),
+//   );
+
+//   res.json(enriched);
+// };
+
 export const getCoursesForStudent = async (req, res) => {
-  const courses = await Course.find({ students: req.user._id });
+  try {
+    const studentId = req.user._id;
 
-  const enriched = await Promise.all(
-    courses.map(async (c) => {
-      const sessionCount = await Session.countDocuments({ course: c._id });
-      const ongoing = await Session.findOne({
-        course: c._id,
-        status: "ongoing",
-      });
-      return {
-        ...c.toObject(),
-        sessionCount,
-        hasOngoing: !!ongoing,
-        ongoingSessionId: ongoing?._id || null,
-        ongoing: ongoing,
-      };
-    }),
-  );
+    const courses = await Course.find({ students: studentId });
 
-  res.json(enriched);
+    const enriched = await Promise.all(
+      courses.map(async (c) => {
+        const [sessionCount, attended, ongoing] = await Promise.all([
+          Session.countDocuments({ course: c._id }),
+          Attendance.countDocuments({
+            course: c._id,
+            student: studentId,
+            status: "present",
+          }),
+          Session.findOne({ course: c._id, status: "ongoing" }),
+        ]);
+
+        return {
+          ...c.toObject(),
+          sessionCount,
+          attended,
+          attendanceSummary: `${attended}/${sessionCount}`,
+          hasOngoing: !!ongoing,
+          ongoingSessionId: ongoing?._id || null,
+          ongoing,
+        };
+      }),
+    );
+
+    return res.json({
+      message: "Courses fetched successfully",
+      data: enriched,
+      status: "success",
+      success: true,
+    });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({
+      message: "Internal server error",
+      status: "error",
+      success: false,
+    });
+  }
 };
 
 export const deleteCourse = async (req, res) => {

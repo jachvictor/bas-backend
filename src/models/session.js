@@ -41,6 +41,22 @@ const sessionSchema = new mongoose.Schema(
     rssiThreshold: { type: Number, default: -70 },
     startTime: { type: String }, // e.g., "7:00 am"
     endTime: { type: String }, // e.g., "9:30 am"
+    repAccessCodes: [
+      {
+        codeHash: { type: String, default: null },
+        expiresAt: { type: Date, default: null },
+        failedAttempts: { type: Number, default: 0 },
+        boundToMatric: { type: String, default: null },
+        redeemedBy: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "User",
+          default: null,
+        },
+        redeemedAt: { type: Date, default: null },
+        isInvalidated: { type: Boolean, default: false }, // burned by brute force
+      },
+    ],
+    authorizedReps: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
   },
   { timestamps: true },
 );
