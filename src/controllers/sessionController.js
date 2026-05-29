@@ -143,7 +143,12 @@ export const getStudentSessions = async (req, res) => {
     .sort({ createdAt: -1 })
     .limit(30);
 
-  res.json(sessions);
+  res.status(200).json({
+    data: sessions,
+    meassage: "sessions fetched",
+    status: "success",
+    success: true,
+  });
 };
 
 // Get single active session (student scans BLE → fetches this)
