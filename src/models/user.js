@@ -19,10 +19,12 @@ const userSchema = new mongoose.Schema(
     },
 
     // 🔐 Face recognition
-    faceDescriptor: {
-      type: [Number],
-      default: null,
-    },
+    // faceDescriptor: {
+    //   type: [Number],
+    //   default: null,
+    // },
+
+    faceDescriptor: { type: mongoose.Schema.Types.Mixed, default: null },
 
     // 🎓 STUDENT-SPECIFIC FIELDS
     regNo: {

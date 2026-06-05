@@ -9,6 +9,97 @@ import sendOTPEmail from "../utils/sendEmail.js";
 import canvas from "canvas";
 import { faceapi } from "../config/model.js";
 
+// import canvas from 'canvas';
+import multer from "multer";
+// import { faceapi } from '../config/model.js';
+// import Session from '../models/Session.js';
+// import Attendance from '../models/Attendance.js';
+// import User from '../models/User.js';
+
+export const upload = multer({ storage: multer.memoryStorage() });
+
+// ─── Constants ────────────────────────────────────────────────────────────────
+
+/**
+ * FACE_MATCH_THRESHOLD
+ *
+ * Euclidean distance between two 128-D face descriptors.
+ * Lower = stricter (more similar faces required to pass).
+ *
+ * Scale reference:
+ *   0.60 → face-api default, too loose for attendance (different people can pass)
+ *   0.50 → moderate
+ *   0.40 → recommended for attendance systems  ← we use this
+ *   0.30 → very strict (fails on same person in different lighting)
+ */
+const FACE_MATCH_THRESHOLD = 0.4;
+
+/**
+ * MIN_FACE_BOX_RATIO
+ * Detected face box must occupy at least this fraction of image dimension.
+ * Rejects tiny/far-away faces during enrollment.
+ */
+const MIN_FACE_BOX_RATIO = 0.15;
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/**
+ * Loads an image buffer, runs full face detection pipeline,
+ * and returns the descriptor + detection metadata.
+ *
+ * @returns {{ descriptor: Float32Array, score: number, boxRatio: number } | null}
+ */
+async function getDescriptorWithMeta(buffer) {
+  const img = await canvas.loadImage(buffer);
+  const detection = await faceapi
+    .detectSingleFace(img)
+    .withFaceLandmarks()
+    .withFaceDescriptor();
+
+  if (!detection) return null;
+
+  // Box ratio: largest face dimension / image dimension
+  const boxRatio = Math.max(
+    detection.detection.box.width / img.width,
+    detection.detection.box.height / img.height,
+  );
+
+  return {
+    descriptor: detection.descriptor, // Float32Array (128 values)
+    score: detection.detection.score, // SSD confidence [0–1]
+    boxRatio, // face size relative to image
+  };
+}
+
+/**
+ * Computes the best (lowest) euclidean distance between a live descriptor
+ * and an array of stored descriptors.
+ *
+ * Stored descriptors can be:
+ *   - Legacy: a flat number[]           → treated as single descriptor
+ *   - New:    an array of number[][]    → multiple descriptors, pick best match
+ */
+function bestDistance(liveDescriptor, storedFaceDescriptor) {
+  // Detect format: if first element is a number → legacy single descriptor
+  const isLegacy = typeof storedFaceDescriptor[0] === "number";
+
+  const descriptors = isLegacy
+    ? [storedFaceDescriptor] // wrap legacy in array
+    : storedFaceDescriptor; // already array of arrays
+
+  let best = Infinity;
+
+  for (const stored of descriptors) {
+    const dist = faceapi.euclideanDistance(
+      liveDescriptor,
+      new Float32Array(stored),
+    );
+    if (dist < best) best = dist;
+  }
+
+  return best;
+}
+
 const generateOTP = () => {
   return Math.floor(100000 + Math.random() * 900000).toString();
 };
@@ -288,12 +379,12 @@ export const getMe = async (req, res) => {
   }
 };
 
-// router.post('/register', upload.single('facePhoto'), async (req, res) => {
 // export const registerFace = async (req, res) => {
 //   try {
 //     const { email } = req.body;
 
 //     const user = await User.findOne({ email });
+
 //     if (!user) {
 //       return res.status(404).json({
 //         message: "User not found",
@@ -342,32 +433,16 @@ export const getMe = async (req, res) => {
 //         success: false,
 //       });
 //     }
-//     console.log("save face", Array.from(detection.descriptor));
-//     // user.faceDescriptor = Array.from(detection.descriptor);
-//     // user.isRegistered = true;
 
-//     // await user.save();
+//     // ✅ Correct update
+//     user.faceDescriptor = Array.from(detection.descriptor);
+//     user.isRegistered = true;
 
-//     const updatedUser = await User.findOneAndReplace(
-//       { email, faceDescriptor: { $exists: false } },
-//       {
-//         faceDescriptor: Array.from(detection.descriptor),
-//         isRegistered: true,
-//       },
-//       { new: true },
-//     );
-
-//     if (!updatedUser) {
-//       return res.status(400).json({
-//         message: "Face already registered or user not found",
-//         status: "error",
-//         success: false,
-//       });
-//     }
+//     await user.save();
 
 //     const role = user.role;
 
-//     res.status(201).json({
+//     return res.status(201).json({
 //       message: "Face registered successfully",
 //       user: {
 //         id: user._id,
@@ -378,14 +453,13 @@ export const getMe = async (req, res) => {
 //           role === "lecturer" ? user.staffId : user.regNo,
 //         isRegistered: user.isRegistered,
 //         department: user.department,
-//         faceDescriptor: user.faceDescriptor,
 //       },
 //       status: "success",
 //       success: true,
 //     });
 //   } catch (err) {
 //     console.error(err);
-//     res.status(500).json({
+//     return res.status(500).json({
 //       message: "Server error",
 //       status: "error",
 //       success: false,
@@ -393,12 +467,21 @@ export const getMe = async (req, res) => {
 //   }
 // };
 
+// ─── faceController.js ────────────────────────────────────────────────────────
+// Fixed version — key changes:
+//   1. registerFace: stores 1 descriptor now but structured for multi-descriptor upgrade
+//   2. checkIn: threshold tightened from 0.6 → 0.40
+//   3. checkIn: matches against best descriptor if multiple are stored
+//   4. registerFace: rejects low-confidence / small face detections
+//   5. Both: proper error logging without leaking internals to client
+
+// ─── Register Face (Enrollment) ───────────────────────────────────────────────
+
 export const registerFace = async (req, res) => {
   try {
     const { email } = req.body;
 
     const user = await User.findOne({ email });
-
     if (!user) {
       return res.status(404).json({
         message: "User not found",
@@ -415,24 +498,17 @@ export const registerFace = async (req, res) => {
       });
     }
 
-    if (user.faceDescriptor) {
-      return res.status(400).json({
-        message: "Face already registered",
-        status: "error",
-        success: false,
-      });
-    }
+    // Allow re-enrollment (remove this block if you want to prevent overwriting)
+    // if (user.faceDescriptor) {
+    //   return res.status(400).json({ message: 'Face already registered' });
+    // }
 
-    const img = await canvas.loadImage(req.file.buffer);
-
-    let detection;
+    // ── Run detection ──────────────────────────────────────────────────────
+    let result;
     try {
-      detection = await faceapi
-        .detectSingleFace(img)
-        .withFaceLandmarks()
-        .withFaceDescriptor();
+      result = await getDescriptorWithMeta(req.file.buffer);
     } catch (e) {
-      console.log("error face", e);
+      console.error("[registerFace] Detection error:", e.message);
       return res.status(500).json({
         message: "Face processing failed",
         status: "error",
@@ -440,18 +516,48 @@ export const registerFace = async (req, res) => {
       });
     }
 
-    if (!detection) {
+    if (!result) {
       return res.status(422).json({
-        message: "No face detected in photo",
+        message:
+          "No face detected in photo. Ensure your face is clearly visible.",
         status: "error",
         success: false,
       });
     }
 
-    // ✅ Correct update
-    user.faceDescriptor = Array.from(detection.descriptor);
-    user.isRegistered = true;
+    const { descriptor, score, boxRatio } = result;
 
+    // ── Quality gate 1: detection confidence ──────────────────────────────
+    // SSD score < 0.85 means the model is not confident it found a face.
+    if (score < 0.85) {
+      return res.status(422).json({
+        message:
+          "Face quality too low. Ensure good lighting and look directly at the camera.",
+        status: "error",
+        success: false,
+      });
+    }
+
+    // ── Quality gate 2: face must be large enough in frame ────────────────
+    if (boxRatio < MIN_FACE_BOX_RATIO) {
+      return res.status(422).json({
+        message: "Face too small in frame. Move closer to the camera.",
+        status: "error",
+        success: false,
+      });
+    }
+
+    // ── Store descriptor ───────────────────────────────────────────────────
+    // We store as array-of-arrays to support future multi-descriptor enrollment.
+    // Schema note: change faceDescriptor type in your Mongoose model to Mixed or [[Number]].
+    //
+    // For now we store one descriptor. To upgrade to multi-descriptor enrollment,
+    // call this endpoint multiple times and push to the array instead of replacing:
+    //
+    //   user.faceDescriptor = [...(user.faceDescriptor || []), Array.from(descriptor)];
+    //
+    user.faceDescriptor = [Array.from(descriptor)]; // array of arrays
+    user.isRegistered = true;
     await user.save();
 
     const role = user.role;
@@ -463,16 +569,16 @@ export const registerFace = async (req, res) => {
         fullName: user.fullName,
         role,
         email: user.email,
-        [role === "lecturer" ? "staffId" : "regNo"]:
-          role === "lecturer" ? user.staffId : user.regNo,
         isRegistered: user.isRegistered,
         department: user.department,
+        [role === "lecturer" ? "staffId" : "regNo"]:
+          role === "lecturer" ? user.staffId : user.regNo,
       },
       status: "success",
       success: true,
     });
   } catch (err) {
-    console.error(err);
+    console.error("[registerFace] Unexpected error:", err);
     return res.status(500).json({
       message: "Server error",
       status: "error",
