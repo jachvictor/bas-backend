@@ -11,6 +11,88 @@ import { faceapi } from "../config/model.js";
 
 const upload = multer({ storage: multer.memoryStorage() });
 
+// import canvas from 'canvas';
+// import { faceapi } from '../config/model.js';
+// import Session from '../models/Session.js';
+// import Attendance from '../models/Attendance.js';
+// import User from '../models/User.js';
+
+// export const upload = multer({ storage: multer.memoryStorage() });
+
+// ─── Constants ────────────────────────────────────────────────────────────────
+
+/**
+ * FACE_MATCH_THRESHOLD
+ *
+ * Euclidean distance between two 128-D face descriptors.
+ * Lower = stricter (more similar faces required to pass).
+ *
+ * Scale reference:
+ *   0.60 → face-api default, too loose for attendance (different people can pass)
+ *   0.50 → moderate
+ *   0.40 → recommended for attendance systems  ← we use this
+ *   0.30 → very strict (fails on same person in different lighting)
+ */
+const FACE_MATCH_THRESHOLD = 0.4;
+
+/**
+ * MIN_FACE_BOX_RATIO
+ * Detected face box must occupy at least this fraction of image dimension.
+ * Rejects tiny/far-away faces during enrollment.
+ */
+const MIN_FACE_BOX_RATIO = 0.15;
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/**
+ * Loads an image buffer, runs full face detection pipeline,
+ * and returns the descriptor + detection metadata.
+ *
+ * @returns {{ descriptor: Float32Array, score: number, boxRatio: number } | null}
+ */
+async function getDescriptorWithMeta(buffer) {
+  const img = await canvas.loadImage(buffer);
+  const detection = await faceapi
+    .detectSingleFace(img)
+    .withFaceLandmarks()
+    .withFaceDescriptor();
+
+  if (!detection) return null;
+
+  // Box ratio: largest face dimension / image dimension
+  const boxRatio = Math.max(
+    detection.detection.box.width / img.width,
+    detection.detection.box.height / img.height,
+  );
+
+  return {
+    descriptor: detection.descriptor, // Float32Array (128 values)
+    score: detection.detection.score, // SSD confidence [0–1]
+    boxRatio, // face size relative to image
+  };
+}
+
+function bestDistance(liveDescriptor, storedFaceDescriptor) {
+  // Detect format: if first element is a number → legacy single descriptor
+  const isLegacy = typeof storedFaceDescriptor[0] === "number";
+
+  const descriptors = isLegacy
+    ? [storedFaceDescriptor] // wrap legacy in array
+    : storedFaceDescriptor; // already array of arrays
+
+  let best = Infinity;
+
+  for (const stored of descriptors) {
+    const dist = faceapi.euclideanDistance(
+      liveDescriptor,
+      new Float32Array(stored),
+    );
+    if (dist < best) best = dist;
+  }
+
+  return best;
+}
+
 async function getDescriptor(buffer) {
   const img = await canvas.loadImage(buffer);
   const det = await faceapi
@@ -217,11 +299,9 @@ export const checkIn = async (req, res) => {
     }
 
     if (!liveResult) {
-      return res
-        .status(422)
-        .json({
-          error: "No face detected in photo. Look directly at the camera.",
-        });
+      return res.status(422).json({
+        error: "No face detected in photo. Look directly at the camera.",
+      });
     }
 
     const {
@@ -253,7 +333,7 @@ export const checkIn = async (req, res) => {
 
     if (faceDistance >= FACE_MATCH_THRESHOLD) {
       return res.status(401).json({
-        error: "Identity verification failed. Facial features do not match.",
+        message: "Identity verification failed. Facial features do not match.",
         // confidence shown to client as a percentage (higher = more similar)
         confidence: Math.max(0, 1 - faceDistance).toFixed(2),
       });
@@ -280,7 +360,7 @@ export const checkIn = async (req, res) => {
     console.error("[checkIn] Unexpected error:", err);
     return res
       .status(500)
-      .json({ error: "Critical server error during check-in" });
+      .json({ message: "Critical server error during check-in" });
   }
 };
 // Student: all attendance records across all their courses
