@@ -19,7 +19,7 @@ const app = express();
 app.use(cors());
 app.use(
   cors({
-    origin: "http://localhost:5173", // Allow your Vite frontend
+    origin: ["http://localhost:5173","https://effervescent-sprinkles-aa73a3.netlify.app"], // Allow your Vite frontend
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
     allowedHeaders: [
       "Content-Type",
