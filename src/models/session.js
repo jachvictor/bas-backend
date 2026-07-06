@@ -16,6 +16,11 @@ const sessionSchema = new mongoose.Schema(
     bleUuid: { type: String, required: true },
 
     // --- NEW GEOLOCATION FIELDS ---
+    venue: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Venue",
+      default: null,
+    },
     latitude: {
       type: Number,
       default: null,

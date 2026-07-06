@@ -53,6 +53,7 @@ const userSchema = new mongoose.Schema(
       enum: ["male", "female"],
     },
     // ✅ SYSTEM CONTROL FLAGS
+
     isRegistered: {
       type: Boolean,
       default: false, // becomes true after verification

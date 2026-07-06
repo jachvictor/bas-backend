@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from "uuid";
 import Session from "../models/session.js";
 import Course from "../models/course.js";
+import Venue from "../models/venue.js";
 import Attendance from "../models/attendance.js";
 import User from "../models/user.js";
 import crypto from "crypto";
@@ -10,9 +11,12 @@ import bcrypt from "bcryptjs";
 
 export const createSession = async (req, res) => {
   console.log("session body", req.body);
-  const { courseId, rssiThreshold, topic, startTime, endTime } = req.body;
+  const { courseId, rssiThreshold, topic, startTime, endTime, venueId } =
+    req.body;
 
   const course = await Course.findById(courseId);
+  const venue = await Venue.findById(venueId);
+
   if (!course)
     return res
       .status(404)
@@ -28,6 +32,7 @@ export const createSession = async (req, res) => {
 
   const session = await Session.create({
     course: courseId,
+    venue: venueId || null,
     topic,
     lecturer: req.user._id,
     bleUuid: uuidv4(),
@@ -302,7 +307,8 @@ export const getSessionById = async (req, res) => {
 
     const session = await Session.findById(sessionId)
       .populate("course", "courseCode courseName")
-      .populate("lecturer", "fullName email");
+      .populate("lecturer", "fullName email")
+      .populate("venue", "name latitude longitude");
 
     if (!session) {
       return res.status(404).json({

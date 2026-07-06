@@ -6,6 +6,8 @@ import {
   loginUser,
   getMe,
   registerFace,
+  requestPasswordResetOTP,
+  resetPassword,
 } from "../controllers/authController.js";
 import { protect } from "../middlewares/authMiddleware.js";
 import multer from "multer";
@@ -18,5 +20,15 @@ router.post("/activate", upload.none(), activateAccount);
 router.post("/login", loginUser);
 router.get("/me", protect, getMe);
 router.post("/register-face", upload.single("facePhoto"), registerFace);
+
+// 📩 Request OTP for password reset
+router.post(
+  "/request-password-reset-otp",
+  upload.none(),
+  requestPasswordResetOTP,
+);
+
+// 🔐 Reset password using OTP
+router.post("/reset-password", upload.none(), resetPassword);
 
 export default router;

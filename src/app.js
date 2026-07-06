@@ -6,6 +6,7 @@ import sessionRoutes from "./routes/sessionRoutes.js";
 import courseRoutes from "./routes/courseRoutes.js";
 import attendanceRoutes from "./routes/attendanceRoutes.js";
 import timetableRoutes from "./routes/timetableRoutes.js";
+import venueRoutes from "./routes/venueRoutes.js";
 
 // 1. Import your routes at the top
 // IMPORTANT: You must include the ".js" extension
@@ -44,6 +45,7 @@ app.use("/api/session", sessionRoutes);
 app.use("/api/course", courseRoutes);
 app.use("/api/attendance", attendanceRoutes);
 app.use("/api/timetable", timetableRoutes);
+app.use("/api/venue", venueRoutes);
 
 // app.use("/api/faces", faceRoutes);
 

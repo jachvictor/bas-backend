@@ -2,7 +2,7 @@ import express from "express";
 import {
   checkIn,
   getCourseAttendance,
-  getMyAttendance,
+  getMyStudentAttendance,
 } from "../controllers/attendanceController.js";
 
 import { protect } from "../middlewares/authMiddleware.js";
@@ -18,7 +18,9 @@ router.post(
   upload.single("livePhoto"),
   checkIn,
 );
-router.get("/mine", protect, isStudent, getMyAttendance);
+router.get("/mine-student", protect, isStudent, getMyStudentAttendance);
+// router.get("/mine-student", getMyStudentAttendance);
+
 router.get("/course/:courseId", protect, isStudent, getCourseAttendance);
 // router.post("/checkin", protect, isStudent, checkIn);
 

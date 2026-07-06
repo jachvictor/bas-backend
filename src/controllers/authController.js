@@ -11,11 +11,36 @@ import { faceapi } from "../config/model.js";
 
 // import canvas from 'canvas';
 import multer from "multer";
-// import { faceapi } from '../config/model.js';
-// import Session from '../models/Session.js';
-// import Attendance from '../models/Attendance.js';
-// import User from '../models/User.js';
+import fetch from "node-fetch";
+import FormData from "form-data";
 
+const HF_SERVICE_URL = "https://YOUR-FACE-SERVICE.example";
+
+async function getDescriptorWithMeta(buffer) {
+  const form = new FormData();
+  form.append("file", buffer, {
+    filename: "face.jpg",
+    contentType: "image/jpeg",
+  });
+
+  const res = await fetch(`${HF_SERVICE_URL}/extract`, {
+    method: "POST",
+    body: form,
+    headers: form.getHeaders(),
+  });
+
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(err.detail || "Face extraction failed");
+  }
+
+  const data = await res.json();
+  return {
+    descriptor: data.descriptor,
+    score: 1.0,
+    boxRatio: 1.0,
+  };
+}
 export const upload = multer({ storage: multer.memoryStorage() });
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -49,7 +74,7 @@ const MIN_FACE_BOX_RATIO = 0.15;
  *
  * @returns {{ descriptor: Float32Array, score: number, boxRatio: number } | null}
  */
-async function getDescriptorWithMeta(buffer) {
+async function getDescriptorWithMeta2(buffer) {
   const img = await canvas.loadImage(buffer);
   const detection = await faceapi
     .detectSingleFace(img)
@@ -337,6 +362,7 @@ export const loginUser = async (req, res) => {
         isRegistered: user.isRegistered,
         faceDescriptor: user.faceDescriptor,
         department: user.department,
+        gender: user.gender,
       },
       status: "success",
       success: true,
@@ -369,6 +395,7 @@ export const getMe = async (req, res) => {
         role: user.role,
         department: user.department,
         isRegistered: user.isRegistered,
+        gender: user.gender,
         // facualty: user.facaulty
       },
     });
@@ -692,6 +719,148 @@ export const updateProfile = async (req, res) => {
     return res.json({
       message: "Profile updated successfully",
       data: safeUser,
+      status: "success",
+      success: true,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: error.message,
+      status: "error",
+      success: false,
+    });
+  }
+};
+
+export const requestPasswordResetOTP = async (req, res) => {
+  console.log("Request body:", req.body);
+  try {
+    const { emailOrId } = req.body;
+
+    if (!emailOrId) {
+      return res.status(400).json({
+        message: "Provide email or ID",
+        status: "error",
+        success: false,
+      });
+    }
+
+    // Find user (same pattern as login)
+    let user = await User.findOne({ email: emailOrId });
+
+    if (!user) {
+      user =
+        (await User.findOne({ regNo: emailOrId })) ||
+        (await User.findOne({ staffId: emailOrId }));
+    }
+
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found",
+        status: "error",
+        success: false,
+      });
+    }
+
+    if (!user.isRegistered) {
+      return res.status(403).json({
+        message: "Account not activated",
+        status: "error",
+        success: false,
+      });
+    }
+
+    // Generate OTP (reuse your function)
+    const otp = generateOTP();
+
+    user.otp = otp;
+    user.otpExpires = Date.now() + 10 * 60 * 1000; // 10 mins
+
+    await user.save();
+
+    try {
+      await sendOTPEmail(user.email, user.fullName, otp);
+    } catch (mailError) {
+      return res.status(500).json({
+        message: "Failed to send OTP email",
+        status: "error",
+        success: false,
+      });
+    }
+
+    return res.json({
+      message: "Password reset OTP sent to email",
+      status: "success",
+      success: true,
+    });
+  } catch (error) {
+    console.log("Error in requestPasswordResetOTP:", error);
+    return res.status(500).json({
+      message: error.message,
+      status: "error",
+      success: false,
+    });
+  }
+};
+
+// import bcrypt from "bcryptjs";
+
+export const resetPassword = async (req, res) => {
+  try {
+    const { emailOrId, otp, newPassword } = req.body;
+
+    if (!emailOrId || !otp || !newPassword) {
+      return res.status(400).json({
+        message: "All fields are required",
+        status: "error",
+        success: false,
+      });
+    }
+
+    let user = await User.findOne({ email: emailOrId });
+
+    if (!user) {
+      user =
+        (await User.findOne({ regNo: emailOrId })) ||
+        (await User.findOne({ staffId: emailOrId }));
+    }
+
+    if (!user) {
+      return res.status(404).json({
+        message: "User not found",
+        status: "error",
+        success: false,
+      });
+    }
+
+    // OTP checks (same as activation logic)
+    if (user.otp !== otp) {
+      return res.status(400).json({
+        message: "Invalid OTP",
+        status: "error",
+        success: false,
+      });
+    }
+
+    if (user.otpExpires < Date.now()) {
+      return res.status(400).json({
+        message: "OTP expired",
+        status: "error",
+        success: false,
+      });
+    }
+
+    // Hash new password
+    const salt = await bcrypt.genSalt(10);
+    user.password = await bcrypt.hash(newPassword, salt);
+
+    // cleanup OTP
+    user.otp = undefined;
+    user.otpExpires = undefined;
+
+    await user.save();
+
+    return res.json({
+      message: "Password reset successful",
       status: "success",
       success: true,
     });
