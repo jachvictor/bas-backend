@@ -1,15 +1,15 @@
 // routes/attendance.js
 // const express = require("express");
 // const router = express.Router();
-import multer from "multer";
 import canvas from "canvas";
-import Session from "../models/session.js";
-import Course from "../models/course.js";
-import Attendance from "../models/attendance.js";
-import User from "../models/user.js";
-import { faceapi } from "../config/model.js";
-import fetch from "node-fetch";
 import FormData from "form-data";
+import multer from "multer";
+import fetch from "node-fetch";
+import { faceapi } from "../config/model.js";
+import Attendance from "../models/attendance.js";
+import Course from "../models/course.js";
+import Session from "../models/session.js";
+import User from "../models/user.js";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const FACE_MATCH_THRESHOLD = 0.4; // ArcFace cosine distance threshold
@@ -397,6 +397,58 @@ export const getMyStudentAttendance = async (req, res) => {
         percentage: totalSessions
           ? Math.round((attended / totalSessions) * 100)
           : 0,
+      },
+      status: "success",
+      success: true,
+    });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({
+      message: "Internal server error",
+      status: "error",
+      success: false,
+    });
+  }
+};
+
+export const getMyLectureAttendance = async (req, res) => {
+  // const { userId } = req.body;
+  try {
+    // const records = await Attendance.find({ student: req.user._id })
+    const courses = await Course.find({ lecturer: req.user._id });
+
+    const courseIds = courses.map((c) => c._id);
+
+    const sessions = await Session.find({
+      course: { $in: courseIds },
+    });
+
+    const sessionIds = sessions.map((s) => s._id);
+
+    const totalStudents = courses.reduce(
+      (sum, course) => sum + course.students.length,
+      0,
+    );
+
+    const attendanceRecords = await Attendance.countDocuments({
+      session: { $in: sessionIds },
+    });
+
+    const expectedAttendance = sessions.reduce(
+      (sum, session) => sum + totalStudents,
+      0,
+    );
+    const totalCourses = courses.length;
+    const attendanceRate = expectedAttendance
+      ? Math.round((attendanceRecords / expectedAttendance) * 100)
+      : 0;
+    res.json({
+      message: "Attendance fetched successfully",
+      data: {
+        totalCourses,
+        totalSessions: sessions.length,
+        totalStudents,
+        attendanceRate,
       },
       status: "success",
       success: true,
