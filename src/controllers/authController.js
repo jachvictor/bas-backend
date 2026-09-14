@@ -1,18 +1,16 @@
 // controllers/authController.js
-import User from "../models/user.js";
-import Session from "../models/session.js";
-import Course from "../models/course.js";
-import Attendance from "../models/attendance.js";
-import generateToken from "../utils/generateToken.js";
 import bcrypt from "bcryptjs";
-import sendOTPEmail from "../utils/sendEmail.js";
 import canvas from "canvas";
 import { faceapi } from "../config/model.js";
+import Course from "../models/course.js";
+import User from "../models/user.js";
+import generateToken from "../utils/generateToken.js";
+import sendOTPEmail from "../utils/sendEmail.js";
 
 // import canvas from 'canvas';
+import FormData from "form-data";
 import multer from "multer";
 import fetch from "node-fetch";
-import FormData from "form-data";
 
 const HF_SERVICE_URL = "https://YOUR-FACE-SERVICE.example";
 
@@ -780,8 +778,9 @@ export const requestPasswordResetOTP = async (req, res) => {
     try {
       await sendOTPEmail(user.email, user.fullName, otp);
     } catch (mailError) {
+      console.log("mail error", mailError);
       return res.status(500).json({
-        message: "Failed to send OTP email",
+        message: mailError.message || "Failed to send OTP email",
         status: "error",
         success: false,
       });
