@@ -36,7 +36,7 @@ const sendOTPEmail = async (email, fullName, otp) => {
           </p>
         </div>
         <div style="background-color: #f9fafb; padding: 15px; text-align: center; border-top: 1px solid #e0e0e0;">
-          <p style="font-size: 12px; color: #999; margin: 0;">&copy; ${new Date().getFullYear()} Your Company Name. All rights reserved.</p>
+          <p style="font-size: 12px; color: #999; margin: 0;">&copy; ${new Date().getFullYear()} BAS. All rights reserved.</p>
         </div>
       </div>
     `,
