@@ -1,11 +1,12 @@
-import { v4 as uuidv4 } from "uuid";
-import Session from "../models/session.js";
-import Course from "../models/course.js";
-import Venue from "../models/venue.js";
-import Attendance from "../models/attendance.js";
-import User from "../models/user.js";
-import crypto from "crypto";
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
+import { v4 as uuidv4 } from "uuid";
+import { io } from "../../server.js"; // ← add this
+import Attendance from "../models/attendance.js";
+import Course from "../models/course.js";
+import Session from "../models/session.js";
+import User from "../models/user.js";
+import Venue from "../models/venue.js";
 
 // ── LECTURER ROUTES ────────────────────────────────────────────────
 
@@ -43,6 +44,10 @@ export const createSession = async (req, res) => {
   });
 
   await session.populate("course", "courseCode courseName level");
+
+  // 🔴 notify all connected clients
+  io.emit("new_session", session);
+
   res.status(201).json({
     message: "Session created",
     success: true,
@@ -81,6 +86,9 @@ export const startSession = async (req, res) => {
       status: "error",
     });
 
+  // 🔴 notify all connected clients
+  io.emit("session_started", session);
+
   res.json({
     message: "Session started",
     success: true,
@@ -101,6 +109,10 @@ export const endSession = async (req, res) => {
       success: false,
       status: "error",
     });
+
+  // 🔴 notify all connected clients
+  io.emit("session_ended", session);
+
   res.json({
     message: "Session closed",
     success: true,
@@ -359,6 +371,8 @@ export const deleteSession = async (req, res) => {
 
     // 🔥 Delete session
     await Session.findByIdAndDelete(sessionId);
+    // 🔴 notify all connected clients
+    io.emit("session_deleted", sessionId);
 
     return res.json({
       message: "Session and related attendance deleted successfully",
