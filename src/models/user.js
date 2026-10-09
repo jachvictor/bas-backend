@@ -77,7 +77,11 @@ const userSchema = new mongoose.Schema(
     lastLogin: {
       type: Date,
     },
-
+    // Add this field inside userSchema, alongside your other fields
+    pushTokens: {
+      type: [String],
+      default: [],
+    },
     // 📱 OPTIONAL (anti-cheat / tracking)
     deviceId: String,
 

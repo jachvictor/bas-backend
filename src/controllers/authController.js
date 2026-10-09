@@ -11,6 +11,7 @@ import sendOTPEmail from "../utils/sendEmail.js";
 import FormData from "form-data";
 import multer from "multer";
 import fetch from "node-fetch";
+import { sendPushNotification } from "../utils/sendPushNotification.js";
 
 const HF_SERVICE_URL = "https://YOUR-FACE-SERVICE.example";
 
@@ -205,8 +206,6 @@ export const requestActivationOTP = async (req, res) => {
   }
 };
 
-// import bcrypt from "bcryptjs";
-
 export const activateAccount = async (req, res) => {
   try {
     console.log("Activation request body:", req.body);
@@ -266,6 +265,14 @@ export const activateAccount = async (req, res) => {
 
     await user.save();
 
+    // 🔔 Fire-and-forget welcome push (won't actually deliver until a token exists, per earlier note)
+    sendPushNotification(
+      user.pushTokens || [],
+      "Welcome to BAS!",
+      `Hi ${user.fullName}, your account is now active.`,
+      { screen: "/(auth)/login" },
+    ).catch((err) => console.error("Welcome push failed:", err));
+
     res.json({
       message: "Account activated successfully",
       status: "success",
@@ -277,7 +284,6 @@ export const activateAccount = async (req, res) => {
       .json({ message: error.message, status: "error", success: false });
   }
 };
-
 // controllers/authController.js
 
 export const loginUser = async (req, res) => {

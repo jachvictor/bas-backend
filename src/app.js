@@ -1,10 +1,12 @@
-import express from "express";
 import cors from "cors";
-import authRoutes from "./routes/authRoutes.js";
+import express from "express";
 import adminRoutes from "./routes/adminRoutes.js";
-import sessionRoutes from "./routes/sessionRoutes.js";
-import courseRoutes from "./routes/courseRoutes.js";
 import attendanceRoutes from "./routes/attendanceRoutes.js";
+import authRoutes from "./routes/authRoutes.js";
+import chatRoutes from "./routes/chatRoutes.js";
+import courseRoutes from "./routes/courseRoutes.js";
+import notificationRoutes from "./routes/notRoutes.js";
+import sessionRoutes from "./routes/sessionRoutes.js";
 import timetableRoutes from "./routes/timetableRoutes.js";
 import venueRoutes from "./routes/venueRoutes.js";
 
@@ -19,7 +21,10 @@ const app = express();
 app.use(cors());
 app.use(
   cors({
-    origin: ["http://localhost:5173","https://effervescent-sprinkles-aa73a3.netlify.app"], // Allow your Vite frontend
+    origin: [
+      "http://localhost:5173",
+      "https://effervescent-sprinkles-aa73a3.netlify.app",
+    ], // Allow your Vite frontend
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
     allowedHeaders: [
       "Content-Type",
@@ -46,6 +51,8 @@ app.use("/api/course", courseRoutes);
 app.use("/api/attendance", attendanceRoutes);
 app.use("/api/timetable", timetableRoutes);
 app.use("/api/venue", venueRoutes);
+app.use("/api/notifications", notificationRoutes);
+app.use("/api/chat", chatRoutes); // BAS support chatbot (public, no auth token needed)
 
 // app.use("/api/faces", faceRoutes);
 

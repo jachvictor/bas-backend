@@ -1,10 +1,12 @@
 // routes/courses.js
+import Attendance from "../models/attendance.js";
 import Course from "../models/course.js";
 import Session from "../models/session.js";
 import User from "../models/user.js";
-import Attendance from "../models/attendance.js";
 // Create course (lecturer)
-// router.post("/", auth, requireRole("lecturer"), async (req, res) => {
+import { getPushTokensForUsers } from "../utils/getPushTokensForUsers.js";
+import { sendPushNotification } from "../utils/sendPushNotification.js";
+
 export const createCourse = async (req, res) => {
   const currentYear = new Date().getFullYear();
 
@@ -199,14 +201,45 @@ export const deleteCourse = async (req, res) => {
       });
     }
 
-    // 🔒 Only owner can delete
     if (String(course.lecturer) !== String(req.user._id)) {
       return res.status(403).json({
         message: "Not authorized to delete this course",
       });
     }
 
+    const studentIds = [...course.students];
+    const lecturerIds = [...course.lecturers];
+    const courseLabel = `${course.courseName} (${course.courseCode})`;
+
     await Course.findByIdAndDelete(courseId);
+
+    // 🔔 Notify students → student home
+    getPushTokensForUsers(studentIds)
+      .then((tokens) =>
+        sendPushNotification(
+          tokens,
+          "Course Removed",
+          `${courseLabel} has been removed.`,
+          { screen: "/(student)/home" },
+        ),
+      )
+      .catch((err) =>
+        console.error("Course removal push (students) failed:", err),
+      );
+
+    // 🔔 Notify lecturers → lecturer home
+    getPushTokensForUsers(lecturerIds)
+      .then((tokens) =>
+        sendPushNotification(
+          tokens,
+          "Course Removed",
+          `${courseLabel} has been removed.`,
+          { screen: "/(lecturer)/home" },
+        ),
+      )
+      .catch((err) =>
+        console.error("Course removal push (lecturers) failed:", err),
+      );
 
     return res.json({
       message: "Course deleted successfully",
