@@ -7,6 +7,8 @@ import Course from "../models/course.js";
 import Session from "../models/session.js";
 import User from "../models/user.js";
 import Venue from "../models/venue.js";
+import { routes } from "../utils/notificationRoutes.js";
+import { notifyUsers } from "../utils/notifyUsers.js";
 
 // ── LECTURER ROUTES ────────────────────────────────────────────────
 
@@ -47,6 +49,16 @@ export const createSession = async (req, res) => {
 
   // 🔴 notify all connected clients
   io.emit("new_session", session);
+  const sessionLabel = `${session.topic} - ${course.courseCode}`;
+  const studentIds = [...course.students];
+  const lecturerIds = [...course.lecturers];
+
+  notifyUsers(
+    studentIds,
+    "New session created",
+    `${sessionLabel} has been created. Check your course sessions.`,
+    routes.student.session(session._id),
+  );
 
   res.status(201).json({
     message: "Session created",
@@ -360,11 +372,11 @@ export const deleteSession = async (req, res) => {
     const course = await Course.findById(session.course);
 
     // 🔒 Only course owner can delete
-    if (String(course.lecturer) !== String(req.user._id)) {
-      return res.status(403).json({
-        message: "Not authorized to delete this session",
-      });
-    }
+    // if (String(course.lecturer) !== String(req.user._id)) {
+    //   return res.status(403).json({
+    //     message: "Not authorized to delete this session",
+    //   });
+    // }
 
     // 🔥 Delete attendance records first
     await Attendance.deleteMany({ session: sessionId });

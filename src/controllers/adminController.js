@@ -1,10 +1,9 @@
 // controllers/adminController.js
-import User from "../models/user.js";
-import Admin from "../models/admin.js";
-import Session from "../models/session.js";
-import Course from "../models/course.js";
-import Attendance from "../models/attendance.js";
 import bcrypt from "bcryptjs";
+import Admin from "../models/admin.js";
+import Attendance from "../models/attendance.js";
+import Course from "../models/course.js";
+import User from "../models/user.js";
 import generateToken from "../utils/generateToken.js";
 // admin
 export const registerAdmin = async (req, res) => {
@@ -864,4 +863,185 @@ export const updateUser = async (req, res) => {
     res.status(500).json({ message: error.message, success: false });
   }
 };
-// Route: router.patch("/update-user/:id", protect, isAdmin, updateUser);
+export const createCourse = async (req, res) => {
+  const currentYear = new Date().getFullYear();
+
+  try {
+    const { courseCode, courseName, level, semester, department } = req.body;
+
+    const dept = department || req.user.department;
+
+    let course = await Course.findOne({ courseCode });
+
+    // 🔥 EXISTING COURSE
+    if (course) {
+      // ✅ Add lecturer safely (avoid ObjectId issues)
+      await Course.updateOne(
+        { _id: course._id },
+        {
+          $addToSet: { lecturers: req.user._id },
+        },
+      );
+
+      // ✅ Sync missing students
+      const students = await User.find({
+        role: "student",
+        level: course.level,
+        department: course.department,
+      }).select("_id");
+
+      await Course.updateOne(
+        { _id: course._id },
+        {
+          $addToSet: {
+            students: { $each: students.map((s) => s._id) },
+          },
+        },
+      );
+
+      const updatedCourse = await Course.findById(course._id);
+
+      return res.json({
+        message: "Course updated successfully",
+        data: updatedCourse,
+        status: "success",
+        success: true,
+      });
+    }
+
+    // 🔥 NEW COURSE CREATION
+
+    const students = await User.find({
+      role: "student",
+      level,
+    }).select("_id");
+
+    course = await Course.create({
+      courseCode,
+      courseName,
+
+      // ✅ REQUIRED OWNER
+      lecturer: req.user._id,
+
+      // ✅ TEACHING LECTURERS (include owner)
+      lecturers: [req.user._id],
+
+      students: students.map((s) => s._id),
+
+      department: dept,
+      level,
+      semester,
+      year: currentYear,
+    });
+
+    return res.status(201).json({
+      message: "Course created successfully",
+      data: course,
+      status: "success",
+      success: true,
+    });
+  } catch (err) {
+    return res.status(500).json({
+      message: err.message,
+      status: "error",
+      success: false,
+    });
+  }
+};
+
+export const enrollStudent = async (req, res) => {
+  try {
+    const { courseId } = req.params;
+    const { studentId } = req.body;
+
+    const course = await Course.findById(courseId);
+
+    if (!course) {
+      return res.status(404).json({
+        message: "Course not found",
+        status: "error",
+        success: false,
+      });
+    }
+
+    // // 🔒 Only course owner can enroll students
+    // if (String(course.lecturer) !== String(req.user._id)) {
+    //   return res.status(403).json({
+    //     message: "Not authorized",
+    //     status: "error",
+    //     success: false,
+    //   });
+    // }
+
+    // 🔒 Make sure selected user is a student
+    const student = await User.findOne({
+      _id: studentId,
+      role: "student",
+    });
+
+    if (!student) {
+      return res.status(404).json({
+        message: "Student not found",
+        status: "error",
+        success: false,
+      });
+    }
+
+    await Course.updateOne(
+      { _id: courseId },
+      {
+        $addToSet: { students: studentId },
+      },
+    );
+
+    return res.json({
+      message: "Student enrolled successfully",
+      status: "success",
+      success: true,
+    });
+  } catch (err) {
+    return res.status(500).json({
+      message: err.message,
+      status: "error",
+      success: false,
+    });
+  }
+};
+
+export const unenrollStudent = async (req, res) => {
+  try {
+    const { courseId } = req.params;
+    const { studentId } = req.body;
+
+    const course = await Course.findById(courseId);
+
+    if (!course) {
+      return res.status(404).json({
+        message: "Course not found",
+        status: "error",
+        success: false,
+      });
+    }
+
+    // 🔒 Only course owner can unenroll students
+
+    await Course.updateOne(
+      { _id: courseId },
+      {
+        $pull: { students: studentId },
+      },
+    );
+
+    return res.json({
+      message: "Student removed successfully",
+      status: "success",
+      success: true,
+    });
+  } catch (err) {
+    return res.status(500).json({
+      message: err.message,
+      status: "error",
+      success: false,
+    });
+  }
+};

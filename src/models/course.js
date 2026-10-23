@@ -8,7 +8,7 @@ const courseSchema = new mongoose.Schema(
     lecturer: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true,
+      // required: true,
     },
     students: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
     lecturers: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],

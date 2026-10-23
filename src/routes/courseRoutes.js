@@ -1,38 +1,46 @@
 import express from "express";
 import {
+  assignLecturer,
   createCourse,
+  deleteCourse,
+  enrollStudent,
+  getCourseById,
+  getCourses,
   getCoursesForLecturer,
   getCoursesForStudent,
-  assignLecturer,
-  deleteCourse,
   getCourseStudents,
-  unassignLecturer,
-  updateCourse,
   getSessionsByCourse,
+  unassignLecturer,
+  unenrollStudent,
+  updateCourse,
 } from "../controllers/courseController.js";
 
-import { protect } from "../middlewares/authMiddleware.js";
-import {
-  isAdmin,
-  isLecturer,
-  isStudent,
-} from "../middlewares/roleMiddleware.js";
 import multer from "multer";
+import { protect } from "../middlewares/authMiddleware.js";
+import { isStudent } from "../middlewares/roleMiddleware.js";
 
 const router = express.Router();
 const upload = multer();
 
-router.post("/", protect, isLecturer, createCourse);
-router.get("/mine-lecturer", protect, isLecturer, getCoursesForLecturer);
-router.get("/mine-student", protect, isStudent, getCoursesForStudent);
-router.delete("/:courseId", protect, isLecturer, deleteCourse);
-router.get("/:courseId/assign", protect, isLecturer, assignLecturer);
-router.get("/:courseId/unassign", protect, isLecturer, unassignLecturer);
-router.get("/:courseId/students", protect, isLecturer, getCourseStudents);
-router.put("/:courseId", protect, isLecturer, updateCourse);
-router.get("/:courseId/sessions", protect, isLecturer, getSessionsByCourse);
+router.post("/", protect, createCourse);
 
-// getStudents: (courseId: string) =>
-//     request(`/courses/${courseId}/students`, { method: 'GET' }),
+router.get("/mine-lecturer", protect, getCoursesForLecturer);
+router.get("/mine-student", protect, isStudent, getCoursesForStudent);
+
+router.delete("/:courseId", protect, deleteCourse);
+
+router.post("/:courseId/assign", protect, assignLecturer);
+router.delete("/:courseId/unassign", protect, unassignLecturer);
+
+router.post("/:courseId/enroll", protect, enrollStudent);
+router.delete("/:courseId/unenroll", protect, unenrollStudent);
+
+router.get("/:courseId/students", protect, getCourseStudents);
+
+router.put("/:courseId", protect, updateCourse);
+
+router.get("/:courseId/sessions", protect, getSessionsByCourse);
+router.get("/", protect, getCourses);
+router.get("/:courseId", protect, getCourseById);
 
 export default router;
