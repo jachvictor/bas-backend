@@ -24,7 +24,8 @@ const userSchema = new mongoose.Schema(
     //   default: null,
     // },
 
-    faceDescriptor: { type: mongoose.Schema.Types.Mixed, default: null },
+    // faceDescriptor: { type: mongoose.Schema.Types.Mixed, default: null },
+    faceDescriptor: { type: [[Number]], default: [] }, // up to 5, each exactly 128 numbers
 
     // 🎓 STUDENT-SPECIFIC FIELDS
     regNo: {

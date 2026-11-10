@@ -3,8 +3,15 @@
 // const router = express.Router();
 import canvas from "canvas";
 import FormData from "form-data";
+import mongoose from "mongoose";
 import multer from "multer";
 import fetch from "node-fetch";
+import {
+  bestDistance,
+  getFaceDescriptor,
+  MATCH_THRESHOLD,
+  validDescriptors,
+} from "../../src/services/faceService.js";
 import { faceapi } from "../config/model.js";
 import Attendance from "../models/attendance.js";
 import Course from "../models/course.js";
@@ -12,7 +19,7 @@ import Session from "../models/session.js";
 import User from "../models/user.js";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-const FACE_MATCH_THRESHOLD = 0.4; // ArcFace cosine distance threshold
+const FACE_MATCH_THRESHOLD = 0.55; // ArcFace cosine distance threshold
 const MIN_FACE_BOX_RATIO = 0.15;
 const HF_SERVICE_URL = "https://YOUR-FACE-SERVICE.example";
 
@@ -44,7 +51,10 @@ async function getDescriptorWithMeta(buffer) {
   };
 }
 
-function bestDistance(liveDescriptor, storedFaceDescriptor) {
+const validObjectId = (value) =>
+  typeof value === "string" && mongoose.Types.ObjectId.isValid(value);
+
+function bestDistance2(liveDescriptor, storedFaceDescriptor) {
   const isLegacy = typeof storedFaceDescriptor[0] === "number";
   const descriptors = isLegacy ? [storedFaceDescriptor] : storedFaceDescriptor;
 
@@ -99,111 +109,180 @@ function calculateDistance(lat1, lon1, lat2, lon2) {
   return R * c;
 }
 
-// export const checkIn = async (req, res) => {
-//   try {
-//     const { sessionId, rssi, latitude, longitude, distance } = req.body; // Added GPS coords from student
-
-//     // 1. Session check
-//     const session = await Session.findOne({
-//       _id: sessionId,
-//       status: "ongoing",
-//     });
-//     if (!session)
-//       return res.status(404).json({ error: "No active session found" });
-
-//     // 2. NEW: GPS Geofence check (Server-side validation)
-//     // if (!latitude || !longitude) {
-//     //   return res.status(400).json({ error: "Student location is required" });
-//     // }
-
-//     // const geoDistance = calculateDistance(
-//     //   parseFloat(latitude),
-//     //   parseFloat(longitude),
-//     //   session.latitude,
-//     //   session.longitude,
-//     // );
-
-//     // if (geoDistance > (session.geofenceRadius || 50)) {
-//     //   return res.status(403).json({
-//     //     error: "GPS verification failed. You are outside the classroom area.",
-//     //     distance: Math.round(geoDistance),
-//     //   });
-//     // }
-
-//     // 3. BLE proximity check
-//     const rssiValue = parseInt(rssi);
-//     // if (isNaN(rssiValue))
-//     //   return res.status(400).json({ error: "Invalid RSSI" });
-
-//     // if (rssiValue < session.rssiThreshold) {
-//     //   return res.status(403).json({
-//     //     error: "Signal too weak. Move closer to the lecturer.",
-//     //     yourRssi: rssiValue,
-//     //     required: session.rssiThreshold,
-//     //   });
-//     // }
-
-//     // 4. Duplicate check
-//     const existing = await Attendance.findOne({
-//       session: sessionId,
-//       student: req.user._id,
-//     });
-//     if (existing) return res.status(409).json({ error: "Already checked in" });
-
-//     // 5. Face match (The heavy lifting)
-//     if (!req.file)
-//       return res.status(400).json({ error: "Live photo required" });
-
-//     const student = await User.findById(req.user._id);
-//     if (!student.faceDescriptor?.length) {
-//       return res
-//         .status(400)
-//         .json({ error: "No registered face found. Please enroll first." });
-//     }
-
-//     const liveDescriptor = await getDescriptor(req.file.buffer);
-//     if (!liveDescriptor)
-//       return res.status(422).json({ error: "No face detected in photo" });
-
-//     // Euclidean distance: Lower is better (0.6 is industry standard threshold)
-//     const faceDistance = faceapi.euclideanDistance(
-//       liveDescriptor,
-//       new Float32Array(student.faceDescriptor),
-//     );
-
-//     if (faceDistance >= 0.6) {
-//       return res.status(401).json({
-//         error: "Identity verification failed. Facial features do not match.",
-//         confidence: (1 - faceDistance).toFixed(2),
-//       });
-//     }
-
-//     // 6. Record with Multi-Factor Data
-//     const record = await Attendance.create({
-//       session: sessionId,
-//       student: req.user._id,
-//       course: session.course,
-//       rssi: rssiValue,
-//       gpsDistance: Math.round(distance), // Store for fraud detection
-//       faceMatchDistance: parseFloat(faceDistance.toFixed(4)),
-//       status: "present",
-//     });
-
-//     res.status(201).json({
-//       message: "Attendance recorded! Verified by Location, Signal, and Face.",
-//       checkedInAt: record.checkedInAt,
-//       success: true,
-//       status: "success",
-//     });
-//   } catch (err) {
-//     console.error("Check-in Error:", err);
-//     res.status(500).json({ error: "Critical server error during check-in" });
-//   }
-// };
-
-// ─── Check In (Attendance) ────────────────────────────────────────────────────
+const sendError = (res, err, context) => {
+  console.error(`[${context}] Error:`, err);
+  if (err.code === 11000) {
+    return res.status(409).json({
+      message: "Duplicate check-in detected. You have already checked in.",
+      status: "error",
+      success: false,
+    });
+  }
+};
 
 export const checkIn = async (req, res) => {
+  try {
+    const { sessionId, rssi, latitude, longitude, distance } = req.body;
+
+    // 1. Session check
+    if (!sessionId || !validObjectId(sessionId)) {
+      // NEW: bad IDs would crash the query
+      return res
+        .status(400)
+        .json({ success: false, message: "A valid sessionId is required." });
+    }
+
+    const session = await Session.findOne({
+      _id: sessionId,
+      status: "ongoing",
+    });
+    if (!session)
+      return res
+        .status(404)
+        .json({ success: false, message: "No active session found" });
+
+    // 2. GPS Geofence check (still switched off, as in your version)
+    // if (!latitude || !longitude) {
+    //   return res.status(400).json({ error: "Student location is required" });
+    // }
+    // const geoDistance = calculateDistance(
+    //   parseFloat(latitude), parseFloat(longitude),
+    //   session.latitude, session.longitude,
+    // );
+    // if (geoDistance > (session.geofenceRadius || 50)) {
+    //   return res.status(403).json({
+    //     error: "GPS verification failed. You are outside the classroom area.",
+    //     distance: Math.round(geoDistance),
+    //   });
+    // }
+
+    // 3. BLE proximity check
+    // const rssiValue = parseInt(rssi) || -70; // default to -70 if not provided
+
+    const rssiValue = parseInt(rssi);
+
+    if (isNaN(rssiValue))
+      // CHANGED: switched on, because the Attendance model requires rssi
+      return res.status(400).json({ success: false, message: "Invalid RSSI" });
+
+    // BLE threshold rejection (still switched off, as in your version)
+    // if (rssiValue < session.rssiThreshold) {
+    //   return res.status(403).json({
+    //     error: "Signal too weak. Move closer to the lecturer.",
+    //     yourRssi: rssiValue,
+    //     required: session.rssiThreshold,
+    //   });
+    // }
+
+    // 4. Duplicate check
+    const existing = await Attendance.findOne({
+      session: sessionId,
+      student: req.user._id,
+    });
+    if (existing)
+      return res
+        .status(409)
+        .json({ success: false, message: "Already checked in" });
+
+    // 5. Face match
+    if (!req.file)
+      return res
+        .status(400)
+        .json({ success: false, message: "Live photo required" });
+
+    const student = await User.findById(req.user._id);
+
+    // NEW: student must belong to this session's course
+    const course = await Course.findById(session.course).select("students");
+    const isInCourse = course?.students?.some(
+      (id) => String(id) === String(student._id),
+    );
+    if (!isInCourse) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not registered for this course.",
+      });
+    }
+
+    // CHANGED: only well-formed 128-number descriptors count
+    const enrolled = validDescriptors(student.faceDescriptor);
+    if (enrolled.length === 0) {
+      return res.status(409).json({
+        success: false,
+        code: "NOT_ENROLLED",
+        message: "No registered face found. Please enroll first.",
+      });
+    }
+
+    // CHANGED: shared helper, which also rejects 0 or 2+ faces and low-quality shots
+    const face = await getFaceDescriptor(req.file.buffer);
+    if (!face.ok) {
+      return res
+        .status(422)
+        .json({ success: false, code: face.code, message: face.message });
+    }
+
+    // CHANGED: compare against ALL enrolled descriptors, best (lowest) wins
+    const faceDistance = bestDistance(face.descriptor, enrolled);
+    console.log("[checkIn] Face distance", {
+      studentId: String(student._id),
+      faceDistance,
+      threshold: MATCH_THRESHOLD,
+    });
+
+    // CHANGED: threshold 0.45 (was 0.6), and "!(a < b)" also rejects NaN
+    // CHANGED: 403 instead of 401, since 401 can make the app log the user out
+    if (!(faceDistance < MATCH_THRESHOLD)) {
+      return res.status(403).json({
+        success: false,
+        code: "FACE_MISMATCH",
+        message: "Identity verification failed. Facial features do not match.",
+      });
+    }
+
+    // NEW: reject if any classmate matches at least as closely as this student
+    const classmates = await User.find({
+      _id: { $in: course.students, $ne: student._id },
+      faceDescriptor: { $ne: null },
+    }).select("faceDescriptor");
+
+    const closerClassmate = classmates.some((c) => {
+      const d = validDescriptors(c.faceDescriptor);
+      return d.length > 0 && bestDistance(face.descriptor, d) <= faceDistance;
+    });
+    if (closerClassmate) {
+      return res.status(403).json({
+        success: false,
+        code: "FACE_MISMATCH",
+        message: "Identity verification failed. Facial features do not match.",
+      });
+    }
+
+    // 6. Record with multi-factor data
+    const gpsDist = Number(distance);
+    const record = await Attendance.create({
+      session: sessionId,
+      student: req.user._id,
+      course: session.course,
+      rssi: rssiValue,
+      // CHANGED: Math.round(undefined) gives NaN, which Mongoose rejects
+      ...(Number.isFinite(gpsDist) ? { gpsDistance: Math.round(gpsDist) } : {}),
+      faceMatchDistance: parseFloat(faceDistance.toFixed(4)),
+      status: "present",
+    });
+
+    res.status(201).json({
+      message: "Attendance recorded! Verified by Location, Signal, and Face.",
+      checkedInAt: record.checkedInAt,
+      success: true,
+      status: "success",
+    });
+  } catch (err) {
+    return sendError(res, err, "checkIn"); // CHANGED: handles duplicate-key (double tap) cleanly
+  }
+};
+
+export const checkIn2 = async (req, res) => {
   try {
     const { sessionId, rssi, latitude, longitude, distance } = req.body;
 

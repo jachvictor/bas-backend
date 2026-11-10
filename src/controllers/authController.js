@@ -11,6 +11,12 @@ import sendOTPEmail from "../utils/sendEmail.js";
 import FormData from "form-data";
 import multer from "multer";
 import fetch from "node-fetch";
+import {
+  bestDistance,
+  getFaceDescriptor,
+  MATCH_THRESHOLD,
+  validDescriptors,
+} from "../services/faceService.js";
 import { sendPushNotification } from "../utils/sendPushNotification.js";
 
 const HF_SERVICE_URL = "https://YOUR-FACE-SERVICE.example";
@@ -56,7 +62,7 @@ export const upload = multer({ storage: multer.memoryStorage() });
  *   0.40 → recommended for attendance systems  ← we use this
  *   0.30 → very strict (fails on same person in different lighting)
  */
-const FACE_MATCH_THRESHOLD = 0.4;
+const FACE_MATCH_THRESHOLD = MATCH_THRESHOLD || 0.55;
 
 /**
  * MIN_FACE_BOX_RATIO
@@ -103,7 +109,7 @@ async function getDescriptorWithMeta2(buffer) {
  *   - Legacy: a flat number[]           → treated as single descriptor
  *   - New:    an array of number[][]    → multiple descriptors, pick best match
  */
-function bestDistance(liveDescriptor, storedFaceDescriptor) {
+function bestDistance2(liveDescriptor, storedFaceDescriptor) {
   // Detect format: if first element is a number → legacy single descriptor
   const isLegacy = typeof storedFaceDescriptor[0] === "number";
 
@@ -508,7 +514,7 @@ export const getMe = async (req, res) => {
 
 // ─── Register Face (Enrollment) ───────────────────────────────────────────────
 
-export const registerFace = async (req, res) => {
+export const registerFace2 = async (req, res) => {
   try {
     const { email } = req.body;
 
@@ -618,6 +624,67 @@ export const registerFace = async (req, res) => {
   }
 };
 
+export const registerFace = async (req, res) => {
+  const fail = (status, message) =>
+    res.status(status).json({ message, status: "error", success: false });
+
+  try {
+    const user = await User.findById(req.user._id); // identity from the token, never the body
+    if (!user) return fail(404, "User not found");
+
+    const files = req.files || [];
+    if (files.length === 0) return fail(400, "Face photos are required");
+
+    // Already fully enrolled: no overwriting. A reset has to come from an admin.
+    if (validDescriptors(user.faceDescriptor).length >= 2) {
+      return fail(
+        409,
+        "Face already enrolled. Ask your lecturer or admin to reset it.",
+      );
+    }
+
+    // Process frames one at a time (CPU heavy); keep only the good ones
+    const good = [];
+    let lastReason = "No usable face found.";
+    for (const file of files) {
+      const result = await getFaceDescriptor(file.buffer);
+      if (result.ok) good.push(result.descriptor);
+      else lastReason = result.message;
+    }
+
+    if (good.length < 2) return fail(422, lastReason);
+
+    // All frames must be the same person
+    const sameFace = good.every((d) => bestDistance(d, [good[0]]) < 0.5);
+    if (!sameFace)
+      return fail(422, "Photos did not match each other. Try again.");
+
+    user.faceDescriptor = good.slice(0, 5);
+    user.isRegistered = true;
+    user.faceEnrolled = true;
+    await user.save();
+
+    const role = user.role;
+    return res.status(201).json({
+      message: "Face registered successfully",
+      user: {
+        id: user._id,
+        fullName: user.fullName,
+        role,
+        email: user.email,
+        isRegistered: user.isRegistered,
+        department: user.department,
+        [role === "lecturer" ? "staffId" : "regNo"]:
+          role === "lecturer" ? user.staffId : user.regNo,
+      },
+      status: "success",
+      success: true,
+    });
+  } catch (err) {
+    console.error("[registerFace] Unexpected error:", err);
+    return fail(500, "Server error");
+  }
+};
 // router.patch('/me', auth, upload.single('profilePhoto'), async (req, res) => {
 export const updateProfile = async (req, res) => {
   try {
