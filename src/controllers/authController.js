@@ -8,45 +8,25 @@ import generateToken from "../utils/generateToken.js";
 import sendOTPEmail from "../utils/sendEmail.js";
 
 // import canvas from 'canvas';
-import FormData from "form-data";
 import multer from "multer";
-import fetch from "node-fetch";
 import {
   bestDistance,
+  getDescriptorWithMeta,
   getFaceDescriptor,
   MATCH_THRESHOLD,
   validDescriptors,
 } from "../services/faceService.js";
 import { sendPushNotification } from "../utils/sendPushNotification.js";
 
-const HF_SERVICE_URL = "https://YOUR-FACE-SERVICE.example";
-
-async function getDescriptorWithMeta(buffer) {
-  const form = new FormData();
-  form.append("file", buffer, {
-    filename: "face.jpg",
-    contentType: "image/jpeg",
-  });
-
-  const res = await fetch(`${HF_SERVICE_URL}/extract`, {
-    method: "POST",
-    body: form,
-    headers: form.getHeaders(),
-  });
-
-  if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.detail || "Face extraction failed");
-  }
-
-  const data = await res.json();
-  return {
-    descriptor: data.descriptor,
-    score: 1.0,
-    boxRatio: 1.0,
-  };
-}
-export const upload = multer({ storage: multer.memoryStorage() });
+// export const upload = multer({ storage: multer.memoryStorage() });
+export const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (["image/jpeg", "image/png"].includes(file.mimetype)) cb(null, true);
+    else cb(new Error("Only JPEG or PNG images are allowed"));
+  },
+});
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 

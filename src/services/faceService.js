@@ -1,38 +1,44 @@
 import canvas from "canvas";
-import { faceapi } from "../config/model.js"; // adjust to your real path
+import { faceapi } from "../config/model.js";
 
 export const MIN_DETECTION_SCORE = 0.85;
 export const MIN_FACE_BOX_RATIO = 0.25;
 export const MATCH_THRESHOLD = Number(
   process.env.FACE_DISTANCE_THRESHOLD || 0.55,
 );
+export const HF_SERVICE_URL = process.env.HF_SERVICE_URL;
 
-// NEW: largest allowed image side in pixels. Bigger photos are shrunk before detection.
-// Set FACE_MAX_SIDE=4000 to effectively turn it off when comparing accuracy.
 const MAX_SIDE = Number(process.env.FACE_MAX_SIDE || 720);
 
-// Starting guesses. Tune them from the logged values after real tests.
 const MIN_FACE_BRIGHTNESS = 45;
 const MAX_FACE_BRIGHTNESS = 215;
 const MIN_FACE_CONTRAST = 18;
-const MAX_SIDE_DIFF = 0.45; // left vs right half of the face
+const MAX_SIDE_DIFF = 0.45;
 
-// NEW: shrink big photos before the models see them
-async function loadScaledImage(buffer) {
+// CHANGED: decode and shrink with canvas, return a canvas
+async function loadScaledCanvas(buffer) {
   const img = await canvas.loadImage(buffer);
   const scale = Math.min(1, MAX_SIDE / Math.max(img.width, img.height));
-  if (scale === 1) return img;
-
-  const c = canvas.createCanvas(
-    Math.round(img.width * scale),
-    Math.round(img.height * scale),
-  );
-  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  const w = Math.round(img.width * scale);
+  const h = Math.round(img.height * scale);
+  const c = canvas.createCanvas(w, h);
+  c.getContext("2d").drawImage(img, 0, 0, w, h);
   return c;
 }
 
-// NEW: one face job at a time, so simultaneous requests queue instead of
-// using memory together and crashing the server
+// NEW: canvas pixels -> RGB tensor, which is what the WASM build expects
+function canvasToTensor(c) {
+  const { data } = c.getContext("2d").getImageData(0, 0, c.width, c.height); // RGBA
+  const rgb = new Int32Array(c.width * c.height * 3);
+  for (let i = 0, j = 0; i < data.length; i += 4, j += 3) {
+    rgb[j] = data[i];
+    rgb[j + 1] = data[i + 1];
+    rgb[j + 2] = data[i + 2];
+  }
+  return faceapi.tf.tensor3d(rgb, [c.height, c.width, 3], "int32");
+}
+
+// one face job at a time, so simultaneous requests queue instead of crashing the server
 let queue = Promise.resolve();
 const runExclusive = (fn) => {
   const run = queue.then(fn, fn);
@@ -41,7 +47,6 @@ const runExclusive = (fn) => {
 };
 
 function measureFaceLight(img, box) {
-  // clamp the face box to the image so drawImage never reads outside it
   const x = Math.max(0, Math.floor(box.x));
   const y = Math.max(0, Math.floor(box.y));
   const w = Math.min(img.width - x, Math.floor(box.width));
@@ -74,14 +79,14 @@ function measureFaceLight(img, box) {
   return { mean, std, sideDiff };
 }
 
-// CHANGED: was exported as getFaceDescriptor, now internal
 async function computeDescriptor(buffer) {
-  const img = await loadScaledImage(buffer); // CHANGED: was canvas.loadImage(buffer)
+  const img = await loadScaledCanvas(buffer); // canvas, used for size and lighting checks
+  const tensor = canvasToTensor(img); // CHANGED: the model gets a tensor
 
   try {
     const faces = await faceapi
       .detectAllFaces(
-        img,
+        tensor,
         new faceapi.SsdMobilenetv1Options({ minConfidence: 0.5 }),
       )
       .withFaceLandmarks()
@@ -124,7 +129,7 @@ async function computeDescriptor(buffer) {
     }
 
     const light = measureFaceLight(img, detection.box);
-    console.log("[face] light", light); // keep this while tuning
+    console.log("[face] light", light);
 
     if (light.mean < MIN_FACE_BRIGHTNESS) {
       return {
@@ -165,20 +170,43 @@ async function computeDescriptor(buffer) {
     }
     return { ok: true, descriptor: arr };
   } finally {
-    // NEW: release the scaled canvas's memory right away, and log memory use
-    if (typeof img.getContext === "function") {
-      img.width = 0;
-      img.height = 0;
-    }
+    faceapi.tf.dispose(tensor); // CHANGED: free the tensor, or memory leaks
+    img.width = 0;
+    img.height = 0;
     console.log("[face] rss MB", Math.round(process.memoryUsage().rss / 1e6));
   }
 }
+//
+export async function getDescriptorWithMeta(buffer) {
+  const form = new FormData();
+  form.append("file", buffer, {
+    filename: "face.jpg",
+    contentType: "image/jpeg",
+  });
 
-// NEW: the function the rest of your app already imports, now queued
+  const res = await fetch(`${HF_SERVICE_URL}/extract`, {
+    method: "POST",
+    body: form,
+    headers: form.getHeaders(),
+  });
+
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(err.detail || "Face extraction failed");
+  }
+
+  const data = await res.json();
+
+  return {
+    descriptor: data.descriptor, // 512-D array from ArcFace
+    score: 1.0, // ArcFace doesn't return a score, default to 1.0
+    boxRatio: 1.0, // same — quality gating handled by InsightFace internally
+  };
+}
+
 export const getFaceDescriptor = (buffer) =>
   runExclusive(() => computeDescriptor(buffer));
 
-// Keeps only well-formed 128-number descriptors (drops the 512-number leftovers)
 export const validDescriptors = (stored) =>
   Array.isArray(stored)
     ? stored.filter(

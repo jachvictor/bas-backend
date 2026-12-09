@@ -2,12 +2,11 @@
 // const express = require("express");
 // const router = express.Router();
 import canvas from "canvas";
-import FormData from "form-data";
 import mongoose from "mongoose";
 import multer from "multer";
-import fetch from "node-fetch";
 import {
   bestDistance,
+  getDescriptorWithMeta,
   getFaceDescriptor,
   MATCH_THRESHOLD,
   validDescriptors,
@@ -21,35 +20,8 @@ import User from "../models/user.js";
 // ─── Constants ────────────────────────────────────────────────────────────────
 const FACE_MATCH_THRESHOLD = 0.55; // ArcFace cosine distance threshold
 const MIN_FACE_BOX_RATIO = 0.15;
-const HF_SERVICE_URL = "https://YOUR-FACE-SERVICE.example";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-async function getDescriptorWithMeta(buffer) {
-  const form = new FormData();
-  form.append("file", buffer, {
-    filename: "face.jpg",
-    contentType: "image/jpeg",
-  });
-
-  const res = await fetch(`${HF_SERVICE_URL}/extract`, {
-    method: "POST",
-    body: form,
-    headers: form.getHeaders(),
-  });
-
-  if (!res.ok) {
-    const err = await res.json();
-    throw new Error(err.detail || "Face extraction failed");
-  }
-
-  const data = await res.json();
-
-  return {
-    descriptor: data.descriptor, // 512-D array from ArcFace
-    score: 1.0, // ArcFace doesn't return a score, default to 1.0
-    boxRatio: 1.0, // same — quality gating handled by InsightFace internally
-  };
-}
 
 const validObjectId = (value) =>
   typeof value === "string" && mongoose.Types.ObjectId.isValid(value);
@@ -72,7 +44,15 @@ function bestDistance2(liveDescriptor, storedFaceDescriptor) {
   return best;
 }
 
-const upload = multer({ storage: multer.memoryStorage() });
+// const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (["image/jpeg", "image/png"].includes(file.mimetype)) cb(null, true);
+    else cb(new Error("Only JPEG or PNG images are allowed"));
+  },
+});
 
 // export const upload = multer({ storage: multer.memoryStorage() });
 

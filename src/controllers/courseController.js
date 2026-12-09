@@ -243,7 +243,7 @@ export const getCourseStudents = async (req, res) => {
         message: "Course not found",
       });
     }
-    console.log("c s", course.students);
+    // console.log("c s", course.students);
     return res.json({
       message: "Students fetched successfully",
       data: course.students,

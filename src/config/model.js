@@ -1,32 +1,34 @@
-import * as faceapi from "face-api.js";
-import canvas from "canvas";
+import { createRequire } from "module";
 import path from "path";
 import { fileURLToPath } from "url";
 
-// 1. Recreate __dirname
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const require = createRequire(import.meta.url);
+const tf = require("@tensorflow/tfjs");
+const wasm = require("@tensorflow/tfjs-backend-wasm");
+const faceapi = require("@vladmandic/face-api/dist/face-api.node-wasm.js");
 
-// 2. Adjust the path to go up to the root
-// Use ".." to go from 'config' to 'src', and another ".." to go from 'src' to 'root'
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MODELS_PATH = path.join(__dirname, "..", "..", "models");
-
-const { Canvas, Image, ImageData } = canvas;
-faceapi.env.monkeyPatch({ Canvas, Image, ImageData });
 
 async function loadFaceModels() {
   try {
-    console.log("Looking for models at:", MODELS_PATH); // Useful for debugging
+    // the WASM engine files are fetched from a CDN at startup (small files, needs internet)
+    wasm.setWasmPaths(
+      `https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-wasm@${tf.version_core}/dist/`,
+      true,
+    );
+    await tf.setBackend("wasm");
+    await tf.ready();
+    console.log("TF backend:", faceapi.tf.getBackend());
+
+    console.log("Looking for models at:", MODELS_PATH);
     await faceapi.nets.ssdMobilenetv1.loadFromDisk(MODELS_PATH);
     await faceapi.nets.faceLandmark68Net.loadFromDisk(MODELS_PATH);
     await faceapi.nets.faceRecognitionNet.loadFromDisk(MODELS_PATH);
     console.log("✅ Face models loaded successfully");
   } catch (error) {
-    console.error(
-      "❌ Error loading face models. Check if the path is correct!",
-    );
-    console.error(error.message);
+    console.error("❌ Error loading face models:", error.message);
   }
 }
 
-export { loadFaceModels, faceapi };
+export { faceapi, loadFaceModels };
