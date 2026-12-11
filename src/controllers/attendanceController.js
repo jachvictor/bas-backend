@@ -1,6 +1,3 @@
-// routes/attendance.js
-// const express = require("express");
-// const router = express.Router();
 import canvas from "canvas";
 import mongoose from "mongoose";
 import multer from "multer";
@@ -121,38 +118,11 @@ export const checkIn = async (req, res) => {
         .status(404)
         .json({ success: false, message: "No active session found" });
 
-    // 2. GPS Geofence check (still switched off, as in your version)
-    // if (!latitude || !longitude) {
-    //   return res.status(400).json({ error: "Student location is required" });
-    // }
-    // const geoDistance = calculateDistance(
-    //   parseFloat(latitude), parseFloat(longitude),
-    //   session.latitude, session.longitude,
-    // );
-    // if (geoDistance > (session.geofenceRadius || 50)) {
-    //   return res.status(403).json({
-    //     error: "GPS verification failed. You are outside the classroom area.",
-    //     distance: Math.round(geoDistance),
-    //   });
-    // }
-
-    // 3. BLE proximity check
-    // const rssiValue = parseInt(rssi) || -70; // default to -70 if not provided
-
     const rssiValue = parseInt(rssi);
 
     if (isNaN(rssiValue))
       // CHANGED: switched on, because the Attendance model requires rssi
       return res.status(400).json({ success: false, message: "Invalid RSSI" });
-
-    // BLE threshold rejection (still switched off, as in your version)
-    // if (rssiValue < session.rssiThreshold) {
-    //   return res.status(403).json({
-    //     error: "Signal too weak. Move closer to the lecturer.",
-    //     yourRssi: rssiValue,
-    //     required: session.rssiThreshold,
-    //   });
-    // }
 
     // 4. Duplicate check
     const existing = await Attendance.findOne({
@@ -278,28 +248,6 @@ export const checkIn2 = async (req, res) => {
         success: false,
       });
     }
-
-    // ── 2. GPS Geofence check (uncomment when ready) ───────────────────────
-    // if (!latitude || !longitude) {
-    //   return res.status(400).json({ error: 'Student location is required' });
-    // }
-    // const geoDistance = calculateDistance(
-    //   parseFloat(latitude), parseFloat(longitude),
-    //   session.latitude,     session.longitude,
-    // );
-    // if (geoDistance > (session.geofenceRadius || 50)) {
-    //   return res.status(403).json({
-    //     error: 'GPS verification failed. You are outside the classroom area.',
-    //     distance: Math.round(geoDistance),
-    //   });
-    // }
-
-    // ── 3. BLE proximity check (uncomment when ready) ──────────────────────
-    // const rssiValue = parseInt(rssi);
-    // if (isNaN(rssiValue)) return res.status(400).json({ error: 'Invalid RSSI' });
-    // if (rssiValue < session.rssiThreshold) {
-    //   return res.status(403).json({ error: 'Signal too weak. Move closer.' });
-    // }
 
     // ── 4. Duplicate attendance check ─────────────────────────────────────
     const existing = await Attendance.findOne({

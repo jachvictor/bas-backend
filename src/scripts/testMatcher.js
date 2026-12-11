@@ -63,7 +63,6 @@ for (const s of usable) {
 
     for (const other of usable) {
       const dist = bestDistance(probe.d, other.enrolled);
-      // if (other.name === s.name) genuine.push(dist);
       if (other.name === s.name) {
         genuine.push(dist);
         worstGenuine.push({ name: s.name, file: probe.file, dist });
@@ -126,21 +125,3 @@ worstGenuine
   .sort((a, b) => b.dist - a.dist)
   .slice(0, 5)
   .forEach((p) => console.log(`  ${p.name}/${p.file}: ${p.dist.toFixed(3)}`));
-
-// console.log("\nThreshold | real students rejected | wrong people accepted");
-// for (let t = 0.3; t <= 0.651; t += 0.05) {
-//   const rejected = genuine.filter((d) => !(d < t)).length;
-//   const accepted = impostor.filter((d) => d < t).length;
-//   console.log(
-//     `  ${t.toFixed(2)}    | ${pct(rejected, genuine.length).padEnd(6)} (${rejected}/${genuine.length})`.padEnd(
-//       40,
-//     ) +
-//       `| ${pct(accepted, impostor.length).padEnd(6)} (${accepted}/${impostor.length})`,
-//   );
-
-//   console.log("\nFarthest same-person pairs (the risky ones):");
-//   worstGenuine
-//     .sort((a, b) => b.dist - a.dist)
-//     .slice(0, 5)
-//     .forEach((p) => console.log(`  ${p.name}/${p.file}: ${p.dist.toFixed(3)}`));
-// }

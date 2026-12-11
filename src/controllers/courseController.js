@@ -159,30 +159,6 @@ export const getCoursesForLecturer = async (req, res) => {
     .json({ message: "", data: enriched, status: "success", success: true });
 };
 
-// Get courses for student — based on their level
-// export const getCoursesForStudent = async (req, res) => {
-//   const courses = await Course.find({ students: req.user._id });
-
-//   const enriched = await Promise.all(
-//     courses.map(async (c) => {
-//       const sessionCount = await Session.countDocuments({ course: c._id });
-//       const ongoing = await Session.findOne({
-//         course: c._id,
-//         status: "ongoing",
-//       });
-//       return {
-//         ...c.toObject(),
-//         sessionCount,
-//         hasOngoing: !!ongoing,
-//         ongoingSessionId: ongoing?._id || null,
-//         ongoing: ongoing,
-//       };
-//     }),
-//   );
-
-//   res.json(enriched);
-// };
-
 export const getCoursesForStudent = async (req, res) => {
   try {
     const studentId = req.user._id;
@@ -269,12 +245,6 @@ export const deleteCourse = async (req, res) => {
       });
     }
 
-    // if (String(course.lecturer) !== String(req.user._id)) {
-    //   return res.status(403).json({
-    //     message: "Not authorized to delete this course",
-    //   });
-    // }
-
     const studentIds = [...course.students];
     const lecturerIds = [...course.lecturers];
     const courseLabel = `${course.courseName} (${course.courseCode})`;
@@ -322,13 +292,6 @@ export const unassignLecturer = async (req, res) => {
       });
     }
 
-    // ❌ Prevent removing owner
-    // if (String(course.lecturer) === String(lecturerId)) {
-    //   return res.status(400).json({
-    //     message: "Cannot remove course owner",
-    //   });
-    // }
-
     await Course.updateOne(
       { _id: courseId },
       {
@@ -367,21 +330,6 @@ export const assignLecturer = async (req, res) => {
         status: "error",
       });
     }
-
-    // 🔒 Only owner can assign
-    // if (String(course.lecturer) !== String(req.user._id)) {
-    //   return res.status(403).json({
-    //     message: "Not authorized",
-    //     status: "error",
-    //   });
-    // }
-
-    // await Course.updateOne(
-    //   { _id: courseId },
-    //   {
-    //     $addToSet: { lecturers: lecturerId },
-    //   },
-    // );
 
     const alreadyAssigned = course.lecturers.some(
       (id) => String(id) === String(lecturerId),
@@ -499,15 +447,6 @@ export const enrollStudent = async (req, res) => {
         success: false,
       });
     }
-
-    // // 🔒 Only course owner can enroll students
-    // if (String(course.lecturer) !== String(req.user._id)) {
-    //   return res.status(403).json({
-    //     message: "Not authorized",
-    //     status: "error",
-    //     success: false,
-    //   });
-    // }
 
     // 🔒 Make sure selected user is a student
     const student = await User.findOne({

@@ -10,12 +10,6 @@ import sessionRoutes from "./routes/sessionRoutes.js";
 import timetableRoutes from "./routes/timetableRoutes.js";
 import venueRoutes from "./routes/venueRoutes.js";
 
-// 1. Import your routes at the top
-// IMPORTANT: You must include the ".js" extension
-// import authRoutes from "./routes/auth.js";
-// import sessionRoutes from "./routes/sessions.js";
-// import faceRoutes from "./routes/faces.js";
-
 const app = express();
 
 app.use(cors());
@@ -34,7 +28,6 @@ app.use(
     credentials: true,
   }),
 );
-// app.use(express.json());
 // 1. Parse JSON bodies (crucial for API requests)
 app.use(express.json());
 
@@ -53,7 +46,5 @@ app.use("/api/timetable", timetableRoutes);
 app.use("/api/venue", venueRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/chat", chatRoutes); // BAS support chatbot (public, no auth token needed)
-
-// app.use("/api/faces", faceRoutes);
 
 export default app;
