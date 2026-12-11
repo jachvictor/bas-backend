@@ -964,15 +964,6 @@ export const enrollStudent = async (req, res) => {
       });
     }
 
-    // // 🔒 Only course owner can enroll students
-    // if (String(course.lecturer) !== String(req.user._id)) {
-    //   return res.status(403).json({
-    //     message: "Not authorized",
-    //     status: "error",
-    //     success: false,
-    //   });
-    // }
-
     // 🔒 Make sure selected user is a student
     const student = await User.findOne({
       _id: studentId,

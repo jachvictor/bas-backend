@@ -1,10 +1,6 @@
-// middleware/requireRole.js
-
 // middleware/roleMiddleware.js
 
 export const isAdmin = (req, res, next) => {
-  // console.log("req.user in isAdmin middleware:", req.user);
-
   if (!req.user) {
     return res.status(401).json({ message: "Not authenticated" });
   }
@@ -19,8 +15,6 @@ export const isAdmin = (req, res, next) => {
 };
 
 export const isStudent = (req, res, next) => {
-  // console.log("req.user in isStudent middleware:", req.user);
-
   if (!req.user) {
     return res.status(401).json({ message: "Not authenticated" });
   }
@@ -35,8 +29,6 @@ export const isStudent = (req, res, next) => {
 };
 
 export const isLecturer = (req, res, next) => {
-  // console.log("req.user in isLecturer middleware:", req.user);
-
   if (!req.user) {
     return res.status(401).json({ message: "Not authenticated" });
   }

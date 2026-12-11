@@ -19,7 +19,6 @@ router.post("/request-otp", upload.none(), requestActivationOTP);
 router.post("/activate", upload.none(), activateAccount);
 router.post("/login", loginUser);
 router.get("/me", protect, getMe);
-// router.post("/register-face", upload.single("facePhoto"), registerFace);
 router.post(
   "/register-face",
   protect,

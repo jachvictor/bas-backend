@@ -21,10 +21,6 @@ router.post(
 );
 router.get("/mine-student", protect, isStudent, getMyStudentAttendance);
 router.get("/mine-lecturer", protect, isLecturer, getMyLectureAttendance);
-
-// router.get("/mine-student", getMyStudentAttendance);
-
 router.get("/course/:courseId", protect, isStudent, getCourseAttendance);
-// router.post("/checkin", protect, isStudent, checkIn);
 
 export default router;

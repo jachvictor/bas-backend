@@ -177,9 +177,7 @@ export const requestActivationOTP = async (req, res) => {
         success: false,
       });
     }
-    // user.email = email;
 
-    // await user.save();
     res.json({
       message: "OTP sent to email",
       status: "success",
@@ -395,104 +393,6 @@ export const getMe = async (req, res) => {
       .json({ message: error.message, status: "error", success: false });
   }
 };
-
-// export const registerFace = async (req, res) => {
-//   try {
-//     const { email } = req.body;
-
-//     const user = await User.findOne({ email });
-
-//     if (!user) {
-//       return res.status(404).json({
-//         message: "User not found",
-//         status: "error",
-//         success: false,
-//       });
-//     }
-
-//     if (!req.file) {
-//       return res.status(400).json({
-//         message: "Face photo is required",
-//         status: "error",
-//         success: false,
-//       });
-//     }
-
-//     if (user.faceDescriptor) {
-//       return res.status(400).json({
-//         message: "Face already registered",
-//         status: "error",
-//         success: false,
-//       });
-//     }
-
-//     const img = await canvas.loadImage(req.file.buffer);
-
-//     let detection;
-//     try {
-//       detection = await faceapi
-//         .detectSingleFace(img)
-//         .withFaceLandmarks()
-//         .withFaceDescriptor();
-//     } catch (e) {
-//       console.log("error face", e);
-//       return res.status(500).json({
-//         message: "Face processing failed",
-//         status: "error",
-//         success: false,
-//       });
-//     }
-
-//     if (!detection) {
-//       return res.status(422).json({
-//         message: "No face detected in photo",
-//         status: "error",
-//         success: false,
-//       });
-//     }
-
-//     // ✅ Correct update
-//     user.faceDescriptor = Array.from(detection.descriptor);
-//     user.isRegistered = true;
-
-//     await user.save();
-
-//     const role = user.role;
-
-//     return res.status(201).json({
-//       message: "Face registered successfully",
-//       user: {
-//         id: user._id,
-//         fullName: user.fullName,
-//         role,
-//         email: user.email,
-//         [role === "lecturer" ? "staffId" : "regNo"]:
-//           role === "lecturer" ? user.staffId : user.regNo,
-//         isRegistered: user.isRegistered,
-//         department: user.department,
-//       },
-//       status: "success",
-//       success: true,
-//     });
-//   } catch (err) {
-//     console.error(err);
-//     return res.status(500).json({
-//       message: "Server error",
-//       status: "error",
-//       success: false,
-//     });
-//   }
-// };
-
-// ─── faceController.js ────────────────────────────────────────────────────────
-// Fixed version — key changes:
-//   1. registerFace: stores 1 descriptor now but structured for multi-descriptor upgrade
-//   2. checkIn: threshold tightened from 0.6 → 0.40
-//   3. checkIn: matches against best descriptor if multiple are stored
-//   4. registerFace: rejects low-confidence / small face detections
-//   5. Both: proper error logging without leaking internals to client
-
-// ─── Register Face (Enrollment) ───────────────────────────────────────────────
 
 export const registerFace2 = async (req, res) => {
   try {

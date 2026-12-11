@@ -18,13 +18,6 @@ const userSchema = new mongoose.Schema(
       required: true,
     },
 
-    // 🔐 Face recognition
-    // faceDescriptor: {
-    //   type: [Number],
-    //   default: null,
-    // },
-
-    // faceDescriptor: { type: mongoose.Schema.Types.Mixed, default: null },
     faceDescriptor: { type: [[Number]], default: [] }, // up to 5, each exactly 128 numbers
 
     // 🎓 STUDENT-SPECIFIC FIELDS

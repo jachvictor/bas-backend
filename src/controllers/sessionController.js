@@ -371,13 +371,6 @@ export const deleteSession = async (req, res) => {
 
     const course = await Course.findById(session.course);
 
-    // 🔒 Only course owner can delete
-    // if (String(course.lecturer) !== String(req.user._id)) {
-    //   return res.status(403).json({
-    //     message: "Not authorized to delete this session",
-    //   });
-    // }
-
     // 🔥 Delete attendance records first
     await Attendance.deleteMany({ session: sessionId });
 
